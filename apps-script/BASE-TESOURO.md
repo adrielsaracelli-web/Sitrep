@@ -85,8 +85,9 @@ Regras:
 
 Para voltar ao modo antigo, basta apagar o ID de `PLANILHAS.base` e implantar de novo.
 
-**Se nenhum e-mail for encontrado:** a consulta do Gmail está em `BASE_CFG.consultaGmail`. Abra um e-mail do TG
-no gns40, veja o remetente e o assunto e ajuste a consulta (por exemplo, `from:<remetente> has:attachment`).
+**Consulta do Gmail** (`BASE_CFG.consultaGmail`): e-mails de `naoresponda@serpro.gov.br` com anexo .xlsx/.csv dos
+últimos 30 dias, que é como os relatórios agendados do TG chegam no gns40.log (assunto = nome do relatório).
+Se o remetente mudar, ajuste só o `from:`.
 
 ## 4. Testes
 

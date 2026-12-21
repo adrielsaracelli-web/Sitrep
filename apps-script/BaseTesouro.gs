@@ -26,8 +26,9 @@
  */
 
 var BASE_CFG = {
-  // e-mails do TG: anexo xlsx/csv e ainda não importados. Ajustar o "from:" se o remetente for outro.
-  consultaGmail: 'has:attachment (filename:xlsx OR filename:csv) ("GPNSUL" OR "TESOURO GERENCIAL" OR "RESTOS A PAGAR" OR "EMPENHOS") -label:TG-base-importado newer_than:30d',
+  // e-mails agendados do TG: chegam do SERPRO no gns40.log, com o nome do relatório no assunto
+  // (ex.: "CRÉDITO DISPONÍVEL - GPNSUL E NAVIOS", conferido no print de 21/12/2026)
+  consultaGmail: 'from:naoresponda@serpro.gov.br has:attachment (filename:xlsx OR filename:csv) -label:TG-base-importado newer_than:30d',
   marcador: 'TG-base-importado',
   nomePlanilha: 'SITREP Base – Tesouro',
   historicoOrigem: '1u8hJL4G4DtgIXCohrXslRO7ioHvyE8WPtm5__Qgk6zo', // Histórico de Recursos (só para a carga inicial)
