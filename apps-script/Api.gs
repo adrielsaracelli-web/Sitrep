@@ -461,7 +461,7 @@ function matrizesDaBase_(base, grupoFn) {
     le.forEach(function (x) { if (/^\d{4}/.test(x.ne)) anoAtual = anoAtual > x.ne.slice(0, 4) ? anoAtual : x.ne.slice(0, 4); });
     var put = function (g, a, v) { porGrupo[g] = porGrupo[g] || {}; porGrupo[g][a] = r2_((porGrupo[g][a] || 0) + v); };
     hist.forEach(function (h) { if (String(h.UGR) === om.ug && String(h.ANO) !== anoAtual) put(String(h.GRUPO), String(h.ANO), num_(h.EMPENHADO)); });
-    le.forEach(function (x) { if (x.emp) put(grupoFn(x.pi, x.d, x.ne.slice(0, 4)), x.ne.slice(0, 4), x.emp); });
+    le.forEach(function (x) { if (x.emp) put(grupoFn(x.pi, x.d, x.ne.slice(0, 4), om.ug), x.ne.slice(0, 4), x.emp); });
     var anos = {}; Object.keys(porGrupo).forEach(function (g) { Object.keys(porGrupo[g]).forEach(function (a) { anos[a] = 1; }); });
     anos = Object.keys(anos).sort();
     var ordemG = ['FC – Funcionamento', 'MN – Manutenção', 'SL – Sobra lícita', 'DV – Despesas variadas', 'B.MR – Manutenção de rancho', 'HB – Habitabilidade', 'PROGEM', 'B.441.01 – Alimentação', 'Outros'];

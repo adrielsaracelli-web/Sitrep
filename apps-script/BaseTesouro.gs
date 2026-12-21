@@ -325,7 +325,7 @@ function interpretarTG_(m, grupoFn) {
         aliq: r2b_(ins + re - can - pg - lp) });
     } else {
       Object.keys(x.porAno).forEach(function (a) { x.porAno[a] = r2b_(x.porAno[a]); });
-      x.grupo = grupoFn(x.pi, x.d, x.ano);
+      x.grupo = grupoFn(x.pi, x.d, x.ano, x.ugr);
       out.historico.push(x);
     }
   });
@@ -334,7 +334,7 @@ function interpretarTG_(m, grupoFn) {
     var ag = {}, lista = [];
     out.historico.forEach(function (x) {
       Object.keys(x.porAno).forEach(function (a) {
-        var g2 = grupoFn(x.pi, x.d, a), k3 = x.ugr + '|' + g2 + '|' + a;
+        var g2 = grupoFn(x.pi, x.d, a, x.ugr), k3 = x.ugr + '|' + g2 + '|' + a;
         if (!ag[k3]) { ag[k3] = { ugr: x.ugr, grupo: g2, ano: a, valor: 0 }; lista.push(ag[k3]); }
         ag[k3].valor = r2b_(ag[k3].valor + x.porAno[a]);
       });
@@ -349,11 +349,15 @@ function interpretarTG_(m, grupoFn) {
  * Taquari: PI O.CS7, PI de crédito extraordinário terminado em Z.9.RX, ou NE cuja descrição cite TAQUARI.
  * O.CS6 sem TAQUARI na descrição = Operação Ágata.
  */
-function grupoHistorico_(pi, desc, ano) {
-  var s = String(pi || '').replace(/\./g, '').toUpperCase(), d = normB_(desc);
+function grupoHistorico_(pi, desc, ano, ugr) {
+  var s = String(pi || '').replace(/\./g, '').toUpperCase(), d = normB_(desc), navio = ugr && String(ugr) !== '785100';
   var taq = /^OCS7/.test(s) || /Z9RX$/.test(s) || /TAQUARI/.test(d);
   if (taq) return String(ano) === '2023' ? 'Operação Taquari I (2023)' : 'Operação Taquari II (2024)';
   if (/^OCS6/.test(s)) return 'Operação Ágata';
+  // manutenção de navio em PI de outro grupo (aba "PIs por grupo"): nos navios, G.471.MN, X.488.DV e L.4A1 são PROGEM;
+  // no GPNSUL, L.4A1 é PROGEM salvo viatura, e X.404 (meios e embarcações) é PROGEM
+  if (navio && /^(G471MN|X488DV|L4A1)/.test(s)) return 'PROGEM';
+  if (/^L4A1/.test(s)) return /VIATURA|VEICULO|AUTOMOVEL|CAMINH|ONIBUS|MOTOCICLETA/.test(d) ? 'Outros' : 'PROGEM';
   if (/^G471FC/.test(s)) return 'FC – Funcionamento';
   if (/^G471MN/.test(s)) return 'MN – Manutenção';
   if (/^Z4C3SL/.test(s)) return 'SL – Sobra lícita';

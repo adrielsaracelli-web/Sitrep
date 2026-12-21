@@ -162,6 +162,14 @@ igual(empReal.empenhos.every(x => x.aliq >= -0.01 && Math.abs(x.emp - x.lap - x.
 const rp21 = api.interpretarTG_(F('tg_rp_21dez.json')), esp21 = F('tg_rp_21dez_esperado.json');
 igual(rp21.tipo, 'rp', 'RP 21/12: tipo');
 Object.keys(esp21).forEach(u => igual(r2(rp21.rp.filter(x => x.ugr === u).reduce((s, x) => s + x.aliq, 0)), esp21[u], 'RP 21/12: a liquidar ' + u));
+// HISTÓRICO DE RECURSOS EMPENHADOS real (e-mail de 21/12): cada UGR × grupo × ano de 2022–2025 igual à planilha Histórico de Recursos
+const hReal = api.interpretarTG_(F('tg_hist_21dez.json'));
+igual(hReal.tipo, 'historico', 'Histórico real: tipo');
+const gTG = {}, gPl = {};
+hReal.historico.forEach(x => { gTG[x.ugr + '|' + x.grupo + '|' + x.ano] = x.valor; });
+hist.forEach(x => { gPl[x.ugr + '|' + x.grupo + '|' + x.ano] = x.valor; });
+const chavesH = [...new Set([...Object.keys(gTG), ...Object.keys(gPl)])];
+igual(chavesH.filter(k => Math.abs((gTG[k] || 0) - (gPl[k] || 0)) > 0.02), [], 'Histórico real: todos os grupos e anos batem com a planilha (' + chavesH.length + ' células)');
 const credReal = api.interpretarTG_(F('tg_credito_21dez.json'));
 igual(credReal.tipo, 'outro', 'Crédito Disponível real (e-mail de 21/12): ignorado sem erro');
 console.log(`${ok} testes ok, ${falhas} falharam`);
