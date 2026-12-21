@@ -150,6 +150,14 @@ igual(semNe.tipo, 'outro', 'NE -9: não grava');
 const cred = api.interpretarTG_([['CRÉDITO DISPONÍVEL'], [], ['UG Responsável', '', 'PI', 'NE CCor', 'CREDITO DISPONIVEL'], ['785100', 'UG', 'G471FC501L0', '2026NE000001', 10]]);
 igual(cred.tipo, 'outro', 'Crédito Disponível: ignorado pela base');
 
+// EMPENHOS À LIQ, LIQ E PG 2026 real (e-mail de 21/12): 613 NE; empenhado por UGR = soma independente da coluna 29 em Python
+const empReal = api.interpretarTG_(F('tg_emp_21dez.json'));
+igual(empReal.tipo, 'empenhos', 'Empenhos real: tipo');
+igual(empReal.empenhos.length, 613, 'Empenhos real: 613 NE');
+const somaEmp = { '785100': 1395862.23, '785101': 684177.27, '785106': 447723.22, '785107': 2526730.38, '785120': 266758.52 };
+Object.keys(somaEmp).forEach(u => igual(r2(empReal.empenhos.filter(x => x.ugr === u).reduce((s, x) => s + x.emp, 0)), somaEmp[u], 'Empenhos real: empenhado ' + u));
+igual(empReal.empenhos.every(x => x.emissao && x.d && x.pi && x.uge), true, 'Empenhos real: emissão, descrição, PI e UGE em todas as NE');
+igual(empReal.empenhos.every(x => x.aliq >= -0.01 && Math.abs(x.emp - x.lap - x.pago - x.aliq) < 0.011), true, 'Empenhos real: empenhado = liq. a pagar + pago + a liquidar');
 const credReal = api.interpretarTG_(F('tg_credito_21dez.json'));
 igual(credReal.tipo, 'outro', 'Crédito Disponível real (e-mail de 21/12): ignorado sem erro');
 console.log(`${ok} testes ok, ${falhas} falharam`);
