@@ -158,6 +158,10 @@ const somaEmp = { '785100': 1395862.23, '785101': 684177.27, '785106': 447723.22
 Object.keys(somaEmp).forEach(u => igual(r2(empReal.empenhos.filter(x => x.ugr === u).reduce((s, x) => s + x.emp, 0)), somaEmp[u], 'Empenhos real: empenhado ' + u));
 igual(empReal.empenhos.every(x => x.emissao && x.d && x.pi && x.uge), true, 'Empenhos real: emissão, descrição, PI e UGE em todas as NE');
 igual(empReal.empenhos.every(x => x.aliq >= -0.01 && Math.abs(x.emp - x.lap - x.pago - x.aliq) < 0.011), true, 'Empenhos real: empenhado = liq. a pagar + pago + a liquidar');
+// RESTOS A PAGAR real (e-mail de 21/12)
+const rp21 = api.interpretarTG_(F('tg_rp_21dez.json')), esp21 = F('tg_rp_21dez_esperado.json');
+igual(rp21.tipo, 'rp', 'RP 21/12: tipo');
+Object.keys(esp21).forEach(u => igual(r2(rp21.rp.filter(x => x.ugr === u).reduce((s, x) => s + x.aliq, 0)), esp21[u], 'RP 21/12: a liquidar ' + u));
 const credReal = api.interpretarTG_(F('tg_credito_21dez.json'));
 igual(credReal.tipo, 'outro', 'Crédito Disponível real (e-mail de 21/12): ignorado sem erro');
 console.log(`${ok} testes ok, ${falhas} falharam`);
