@@ -265,7 +265,7 @@ function interpretarTG_(m, grupoFn) {
   }
   for (var c3 = 0; c3 < ncol; c3++) if (/DESCRI/.test(normB_(textoCol[c3])) && c3 > cols.ne && cols.ne >= 0) { cols.desc = c3; break; }
   if (cols.desc < 0 && cols.ne >= 0 && cols.ne + 1 < ncol && !metricaDaColuna_(textoCol[cols.ne + 1])) cols.desc = cols.ne + 1;
-  if (cols.ne < 0 || cols.ugr < 0) { out.aviso = 'relatório sem NE ou sem UG Responsável (NE = -9?): não gravado'; return out; }
+  if (cols.ne < 0 || cols.ugr < 0) { out.aviso = 'sem coluna de NE (Crédito Disponível, ou NE = -9): ignorado'; return out; }
   // métricas: herdam o nome da coluna à esquerda quando o TG mescla na horizontal
   var mets = [], nomeAnt = '';
   for (var c4 = Math.max(cols.ne, cols.desc, cols.pi, cols.emis) + 1; c4 < ncol; c4++) {

@@ -150,5 +150,7 @@ igual(semNe.tipo, 'outro', 'NE -9: não grava');
 const cred = api.interpretarTG_([['CRÉDITO DISPONÍVEL'], [], ['UG Responsável', '', 'PI', 'NE CCor', 'CREDITO DISPONIVEL'], ['785100', 'UG', 'G471FC501L0', '2026NE000001', 10]]);
 igual(cred.tipo, 'outro', 'Crédito Disponível: ignorado pela base');
 
+const credReal = api.interpretarTG_(F('tg_credito_21dez.json'));
+igual(credReal.tipo, 'outro', 'Crédito Disponível real (e-mail de 21/12): ignorado sem erro');
 console.log(`${ok} testes ok, ${falhas} falharam`);
 process.exit(falhas ? 1 : 0);
