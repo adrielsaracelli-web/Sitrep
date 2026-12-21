@@ -22,8 +22,8 @@ O script lê o **anexo** e reconhece o relatório pelos nomes das métricas, nã
 | Relatório do TG | Já chega por e-mail? | O que precisa ter | Vira a aba |
 |---|---|---|---|
 | RESTOS A PAGAR - GPNSUL E NAVIOS | sim | UG Responsável · PI · NE CCor (+ descrição) · itens 40, 41, 42, 45 e 46 | **RP** |
-| EMPENHOS À LIQ, LIQ E PG 2026 | conferir; se não chega, agendar | UG Responsável · PI · NE CCor (+ descrição) · Dia de emissão · DESPESAS EMPENHADAS, LIQUIDADAS e LIQUIDADAS A PAGAR, **as versões "(CONTROLE EMPENHO)"** | **EMPENHOS** |
-| HISTÓRICO DE RECURSOS EMPENHADOS | não precisa | só se quiser refazer os anos fechados | **HISTORICO** |
+| EMPENHOS À LIQ, LIQ E PG 2026 | sim (cai na aba Promoções do Gmail, o que não atrapalha: a busca do script olha todas as abas) | UG Responsável · PI · NE CCor (+ descrição) · Dia de emissão · DESPESAS EMPENHADAS, LIQUIDADAS e LIQUIDADAS A PAGAR, **as versões "(CONTROLE EMPENHO)"** | **EMPENHOS** |
+| HISTÓRICO DE RECURSOS EMPENHADOS - GPNSUL E NAVIOS | sim, diário | UG Responsável · PI · NE CCor (+ descrição) · DESPESAS EMPENHADAS (CONTROLE EMPENHO) com uma coluna por ano | **HISTORICO** (troca os anos que vierem no arquivo; o ano corrente o app soma da aba EMPENHOS) |
 | CRÉDITO DISPONÍVEL | sim | nada: o script ignora, porque o saldo continua na planilha SITREP Saldos | — |
 
 Cuidados com o relatório de empenhos, que já foram aprendidos na prática:
