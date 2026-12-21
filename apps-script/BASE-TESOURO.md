@@ -76,7 +76,7 @@ Regras:
 2. Serviços (+) › **Drive API** › Adicionar. É o que converte o .xlsx do TG.
 3. Rodar `importarTesouroAgora` (▶) e autorizar Gmail, Drive e Planilhas. O log mostra o endereço e o
    **ID** da planilha criada. Conferir a aba IMPORTAÇÕES: cada anexo com tipo e total, sem ERRO.
-4. Rodar uma vez `carregarHistoricoInicial`.
+4. (Opcional) Rodar `carregarHistoricoInicial`. Não é preciso se o e-mail diário do Histórico já tiver sido lido no passo 3.
 5. Rodar `ativarLeituraAutomatica` (gatilho de hora em hora).
 6. No `Api.gs`, colar o ID em `PLANILHAS.base` e fazer **Implantar › Gerenciar implantações › Editar › Nova versão**
    (o endereço /exec continua o mesmo).
@@ -92,9 +92,9 @@ Se o remetente mudar, ajuste só o `from:`.
 ## 4. Testes
 
 ```
-node testes/teste_base.js   # 172 conferências
+node testes/teste_base.js   # 190 conferências
 ```
 
-O teste usa o RESTOS A PAGAR real do TG de 06/11 e monta relatórios do TG a partir das planilhas SITREP atuais.
+O teste usa os anexos reais do TG (Restos a Pagar de 06/11 e de 21/12; Empenhos, Histórico e Crédito Disponível de 21/12) e monta relatórios do TG a partir das planilhas SITREP atuais.
 Depois compara o app montado pela base com o app montado pelas 3 planilhas: empenhado, pago, a liquidar,
 PROGEM, RP e histórico por OM têm que ser iguais. Os arquivos ficam em `testes/fixtures/`, fora do repositório.
