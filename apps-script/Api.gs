@@ -2,8 +2,10 @@
  * Api.gs — SITREP Logística · API do app de recursos (v1, 19/12/2026)
  *
  * O app (site no GitHub Pages) pede os dados a este script e recebe um JSON.
- * O script só LÊ as 4 planilhas de fechamento que a Logística já mantém:
- *   SITREP Saldos · SITREP Empenhos 2026 · SITREP Restos a Pagar · Histórico de Recursos.
+ * O script só LÊ as planilhas de fechamento que a Logística já mantém:
+ *   SITREP Saldos · SITREP Empenhos 2026 · SITREP Restos a Pagar · Histórico de Recursos,
+ *   ou, com PLANILHAS.base preenchido, só SITREP Saldos + SITREP Base – Tesouro (BaseTesouro.gs,
+ *   que precisa estar no mesmo projeto).
  * Nada é gravado nas planilhas.
  *
  * INSTALAÇÃO (uma vez, na conta dona das planilhas):
@@ -30,7 +32,10 @@ var PLANILHAS = {
   saldos: '1Jl4m1z2PPv1wvPH8fAiaEHjDbMYAKX3NkQi20voSHhU',     // SITREP Saldos – GPNSUL e Navios
   empenhos: '1eDpgBjuBrvna6LwioUXUpZtjz1NwRmsml9qS90XUQw4',   // SITREP Empenhos 2026 – GPNSUL e Navios
   rp: '11pSAPxsUDHsHzJNBwNq7he99jRxYAOSOPL4r7Nct2aM',         // SITREP Restos a Pagar – GPNSUL e Navios
-  historico: '1u8hJL4G4DtgIXCohrXslRO7ioHvyE8WPtm5__Qgk6zo'   // Histórico de Recursos
+  historico: '1u8hJL4G4DtgIXCohrXslRO7ioHvyE8WPtm5__Qgk6zo',  // Histórico de Recursos
+  // Base única do Tesouro (BaseTesouro.gs). Com o ID preenchido, Empenhos, RP e Histórico saem
+  // dela e as 3 planilhas acima deixam de ser lidas; só a de Saldos continua. Vazio = modo antigo.
+  base: ''
 };
 
 /* Ordem fixa das OM (a mesma dos SITREPs). "abas" = nomes possíveis da aba em cada planilha. */
@@ -109,12 +114,19 @@ function codigoConfere_(a, b) {
 
 /** Lê as 4 planilhas como texto (o mesmo que aparece na tela). */
 function lerPlanilhas_() {
-  var t = {};
-  Object.keys(PLANILHAS).forEach(function (k) {
-    var ss = SpreadsheetApp.openById(PLANILHAS[k]), abas = {};
-    ss.getSheets().forEach(function (sh) { abas[sh.getName()] = sh.getDataRange().getDisplayValues(); });
+  var t = {}, ids = {};
+  if (PLANILHAS.base) ids = { saldos: PLANILHAS.saldos, base: PLANILHAS.base };
+  else Object.keys(PLANILHAS).forEach(function (k) { if (k !== 'base' && PLANILHAS[k]) ids[k] = PLANILHAS[k]; });
+  Object.keys(ids).forEach(function (k) {
+    var ss = SpreadsheetApp.openById(ids[k]), abas = {};
+    ss.getSheets().forEach(function (sh) { var r = sh.getDataRange(); abas[sh.getName()] = k === 'base' ? r.getValues() : r.getDisplayValues(); }); // base: números crus
     t[k] = abas;
   });
+  if (t.base) {
+    var conv = matrizesDaBase_(t.base);
+    t.empenhos = conv.empenhos; t.rp = conv.rp; t.historico = conv.historico;
+    delete t.base;
+  }
   return t;
 }
 
@@ -154,6 +166,7 @@ function recursoDoPi_(pi) {
   if (/^Z4C3HB/.test(s)) return 'HB – Habitabilidade';
   if (/^X488DV/.test(s)) return 'DV – Despesas variadas';
   if (/^X488DP/.test(s)) return 'Diárias';
+  if (/^X488MM/.test(s)) return 'Manobras (ComOpNav)';
   if (/^B441MR/.test(s)) return 'B.MR – Manutenção de rancho';
   if (/^B44101/.test(s)) return 'B.441.01 – Alimentação (rancho)';
   if (/^O427/.test(s)) return 'O.427 – Comunicação institucional';
@@ -364,6 +377,120 @@ function montarSitrep_(d, agora) {
     });
   }
   return L.join('\n');
+}
+
+/* ---------- Base única do Tesouro → as mesmas matrizes das planilhas SITREP ---------- */
+var ORDEM_RECURSOS_ = ['FC – Funcionamento', 'MN – Manutenção', 'SL – Sobras lícitas', 'DV – Despesas variadas', 'B.MR – Manutenção de rancho',
+  'HB – Habitabilidade', 'PROGEM – PDR (docagem)', 'PROGEM – Manutenção corrente', 'B.441.01 – Alimentação (rancho)'];
+var TAQUARI_RP_ = 'Operação Taquari (créd. extraordinário)';
+
+/** pura · recurso de uma NE de RP: crédito extraordinário da Op. Taquari à parte, o resto pelo PI */
+function recursoRp_(pi, desc) {
+  var s = String(pi || '').replace(/\./g, '').toUpperCase();
+  if (/^OCS7/.test(s) || /Z9RX$/.test(s) || /TAQUARI/.test(norm_(desc))) return TAQUARI_RP_;
+  return recursoDoPi_(pi);
+}
+function ordemRecurso_(a, b) {
+  var ia = ORDEM_RECURSOS_.indexOf(a), ib = ORDEM_RECURSOS_.indexOf(b);
+  if (ia < 0) ia = a === TAQUARI_RP_ ? 98 : 50; if (ib < 0) ib = b === TAQUARI_RP_ ? 98 : 50;
+  return ia - ib || (a < b ? -1 : a > b ? 1 : 0);
+}
+/** pura · linhas de dados de uma aba da base (linha 1 = título, linha 2 = cabeçalho) como objetos */
+function linhasDaBase_(m) {
+  if (!m || m.length < 3) return [];
+  var cab = m[1].map(norm_);
+  return m.slice(2).filter(function (l) { return String(l[0] || '').trim(); }).map(function (l) {
+    var o = {}; cab.forEach(function (c, i) { o[c] = l[i]; }); return o;
+  });
+}
+
+/**
+ * pura · base = {EMPENHOS: matriz, RP: matriz, HISTORICO: matriz} (como a planilha SITREP Base – Tesouro)
+ * → {empenhos:{aba:matriz}, rp:{RESUMO, aba:matriz}, historico:{aba:matriz}} no formato das planilhas SITREP,
+ * para os mesmos leitores (lerEmpenhosOm_, lerRpOm_, lerHistoricoOm_) montarem o app.
+ * grupoFn = grupoHistorico_ do BaseTesouro.gs (2026 do Histórico sai da aba EMPENHOS).
+ */
+function matrizesDaBase_(base, grupoFn) {
+  grupoFn = grupoFn || (typeof grupoHistorico_ === 'function' ? grupoHistorico_ : function () { return 'Outros'; });
+  var tituloEmp = String(((base.EMPENHOS || [])[0] || [])[0] || ''), tituloRp = String(((base.RP || [])[0] || [])[0] || '');
+  var emp = linhasDaBase_(base.EMPENHOS), rp = linhasDaBase_(base.RP), hist = linhasDaBase_(base.HISTORICO);
+  var out = { empenhos: {}, rp: {}, historico: {} };
+  var resumoRp = {}, nomesOm = [];
+  var quadro = function (lista, campos) {
+    var g = {};
+    lista.forEach(function (x) {
+      if (!g[x.recurso]) { g[x.recurso] = { pis: {}, n: 0, v: campos.map(function () { return 0; }) }; }
+      g[x.recurso].pis[x.pi] = 1; g[x.recurso].n++;
+      campos.forEach(function (c, i) { g[x.recurso].v[i] = r2_(g[x.recurso].v[i] + x[c]); });
+    });
+    return Object.keys(g).sort(ordemRecurso_).map(function (k) { return { recurso: k, pis: Object.keys(g[k]).sort().join(', '), n: g[k].n, v: g[k].v }; });
+  };
+  OMS.forEach(function (om) {
+    var aba = om.abas[0]; nomesOm.push(om.curto === 'GPNSUL' ? 'GPNSUL' : om.nome);
+    // Empenhos do exercício
+    var le = emp.filter(function (x) { return String(x.UGR) === om.ug; }).map(function (x) {
+      return { recurso: recursoDoPi_(x.PI), pi: String(x.PI || ''), ne: String(x.NE || ''), em: x['EMISSAO'] instanceof Date ? dataBr_(x['EMISSAO']) : String(x['EMISSAO'] || ''), uge: String(x.UGE || ''), d: String(x['DESCRICAO'] || ''),
+        emp: num_(x.EMPENHADO), lap: num_(x['LIQUIDADO A PAGAR']), pago: num_(x.PAGO), aliq: num_(x['A LIQUIDAR']) };
+    }).sort(function (a, b) { return ordemRecurso_(a.recurso, b.recurso) || (a.ne < b.ne ? -1 : 1); });
+    var qe = quadro(le, ['emp', 'lap', 'pago', 'aliq']), te = [0, 0, 0, 0], ne = 0;
+    qe.forEach(function (q) { ne += q.n; q.v.forEach(function (v, i) { te[i] = r2_(te[i] + v); }); });
+    var me = [[om.nome.toUpperCase() + ' (UGR ' + om.ug + ') – SITREP DE EMPENHOS'], ['Fonte: SITREP Base – Tesouro (e-mails do TG) · ' + tituloEmp], [''],
+      ['RECURSO', 'PI(s)', 'Nº DE NE', 'EMPENHADO', 'LIQUIDADO A PAGAR', 'PAGO', 'A LIQUIDAR']];
+    qe.forEach(function (q) { me.push([q.recurso, q.pis, q.n].concat(q.v)); });
+    me.push(['TOTAL', '', ne].concat(te), [''], ['RECURSO', 'PI', 'NE', 'EMISSÃO', 'UGE', 'DESCRIÇÃO DA NE', 'EMPENHADO', 'LIQUIDADO A PAGAR', 'PAGO', 'A LIQUIDAR']);
+    le.forEach(function (x) { me.push([x.recurso, x.pi, x.ne, x.em, x.uge, x.d, x.emp, x.lap, x.pago, x.aliq]); });
+    out.empenhos[aba] = me;
+
+    // Restos a pagar
+    var lr = rp.filter(function (x) { return String(x.UGR) === om.ug; }).map(function (x) {
+      var o = { recurso: recursoRp_(x.PI, x['DESCRICAO']), pi: String(x.PI || ''), ne: String(x.NE || ''), ano: String(x.ANO || ''), uge: String(x.UGE || ''), d: String(x['DESCRICAO'] || ''),
+        ins: num_(x.INSCRITO), reins: num_(x.REINSCRITO), can: num_(x.CANCELADO), pago: num_(x.PAGO), lap: num_(x['LIQUIDADO A PAGAR']), aliq: num_(x['A LIQUIDAR']), obs: String(x['OBSERVACAO'] || '') };
+      o.insTot = r2_(o.ins + o.reins); return o;
+    }).sort(function (a, b) { return ordemRecurso_(a.recurso, b.recurso) || (a.ne < b.ne ? -1 : 1); });
+    var qr = quadro(lr, ['insTot', 'can', 'pago', 'lap', 'aliq']), tr = [0, 0, 0, 0, 0], nr = 0;
+    qr.forEach(function (q) { nr += q.n; q.v.forEach(function (v, i) { tr[i] = r2_(tr[i] + v); }); resumoRp[q.recurso] = resumoRp[q.recurso] || {}; resumoRp[q.recurso][om.id] = q.v[4]; });
+    var mr = [[om.nome.toUpperCase() + ' (UGR ' + om.ug + ') – SITREP DE RESTOS A PAGAR'], ['Fonte: SITREP Base – Tesouro (e-mails do TG) · ' + tituloRp], [''],
+      ['RECURSO', 'PI(s)', 'Nº DE NE', 'INSCRITO + REINSCRITO', 'CANCELADO', 'PAGO', 'LIQUIDADO A PAGAR', 'A LIQUIDAR']];
+    qr.forEach(function (q) { mr.push([q.recurso, q.pis, q.n].concat(q.v)); });
+    mr.push(['TOTAL', '', nr].concat(tr), [''], ['RECURSO', 'PI', 'NE', 'ANO', 'UGE', 'DESCRIÇÃO DA NE', 'INSCRITO', 'REINSCRITO', 'CANCELADO', 'PAGO', 'LIQUIDADO A PAGAR', 'A LIQUIDAR', 'OBSERVAÇÃO']);
+    lr.forEach(function (x) { mr.push([x.recurso, x.pi, x.ne, x.ano, x.uge, x.d, x.ins, x.reins, x.can, x.pago, x.lap, x.aliq, x.obs]); });
+    out.rp[aba] = mr;
+
+    // Histórico: anos fechados da aba HISTORICO + exercício calculado das NE
+    var anoAtual = '', porGrupo = {};
+    le.forEach(function (x) { if (/^\d{4}/.test(x.ne)) anoAtual = anoAtual > x.ne.slice(0, 4) ? anoAtual : x.ne.slice(0, 4); });
+    var put = function (g, a, v) { porGrupo[g] = porGrupo[g] || {}; porGrupo[g][a] = r2_((porGrupo[g][a] || 0) + v); };
+    hist.forEach(function (h) { if (String(h.UGR) === om.ug && String(h.ANO) !== anoAtual) put(String(h.GRUPO), String(h.ANO), num_(h.EMPENHADO)); });
+    le.forEach(function (x) { if (x.emp) put(grupoFn(x.pi, x.d, x.ne.slice(0, 4)), x.ne.slice(0, 4), x.emp); });
+    var anos = {}; Object.keys(porGrupo).forEach(function (g) { Object.keys(porGrupo[g]).forEach(function (a) { anos[a] = 1; }); });
+    anos = Object.keys(anos).sort();
+    var ordemG = ['FC – Funcionamento', 'MN – Manutenção', 'SL – Sobra lícita', 'DV – Despesas variadas', 'B.MR – Manutenção de rancho', 'HB – Habitabilidade', 'PROGEM', 'B.441.01 – Alimentação', 'Outros'];
+    var gs = Object.keys(porGrupo).sort(function (a, b) {
+      var ia = ordemG.indexOf(a), ib = ordemG.indexOf(b); ia = ia < 0 ? 90 : ia; ib = ib < 0 ? 90 : ib; return ia - ib || (a < b ? -1 : 1);
+    });
+    var mh = [[om.nome + ' – empenhado por grupo de PI e ano'], ['SITREP Base – Tesouro: anos fechados da aba HISTORICO; ' + (anoAtual || 'exercício') + ' calculado das NE da aba EMPENHOS.'],
+      ['GRUPO'].concat(anos, ['TOTAL'])];
+    var tot = anos.map(function () { return 0; });
+    gs.forEach(function (g) {
+      var vals = anos.map(function (a) { return porGrupo[g][a] || 0; });
+      vals.forEach(function (v, i) { tot[i] = r2_(tot[i] + v); });
+      mh.push([g].concat(vals, [r2_(vals.reduce(function (s, v) { return s + v; }, 0))]));
+    });
+    mh.push(['TOTAL EMPENHADO'].concat(tot, [r2_(tot.reduce(function (s, v) { return s + v; }, 0))]));
+    out.historico[aba] = mh;
+  });
+  // RESUMO do RP: a liquidar por recurso × OM
+  var res = [['SITREP DE RESTOS A PAGAR (RPNP) – COMGPTPATNAVS E NAVIOS SUBORDINADOS'], ['Fonte: SITREP Base – Tesouro · ' + tituloRp], [''],
+    ['A LIQUIDAR POR RECURSO'].concat(nomesOm, ['TOTAL'])];
+  var totOm = OMS.map(function () { return 0; });
+  Object.keys(resumoRp).sort(ordemRecurso_).forEach(function (k) {
+    var vals = OMS.map(function (om) { return resumoRp[k][om.id] || 0; });
+    vals.forEach(function (v, i) { totOm[i] = r2_(totOm[i] + v); });
+    res.push([k].concat(vals, [r2_(vals.reduce(function (s, v) { return s + v; }, 0))]));
+  });
+  res.push(['TOTAL'].concat(totOm, [r2_(totOm.reduce(function (s, v) { return s + v; }, 0))]));
+  out.rp.RESUMO = res;
+  return out;
 }
 
 /** pura · monta o pacote do app. t = {saldos:{aba:matriz}, empenhos:{...}, rp:{...}, historico:{...}} */

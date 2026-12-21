@@ -18,6 +18,11 @@ docs/  (GitHub Pages)  ──POST {acao, código}──▶  apps-script/Api.gs (
 ```
 
 O site não guarda dados: pede ao script, que lê as 4 planilhas (só leitura) e devolve um JSON.
+
+**Base única do Tesouro (opcional):** com `apps-script/BaseTesouro.gs` no mesmo projeto, o script lê sozinho
+os e-mails do Tesouro Gerencial que chegam no gns40 e mantém a planilha "SITREP Base – Tesouro". Com o ID dela
+em `PLANILHAS.base`, o app passa a usar só **SITREP Saldos + Base**. Passo a passo em
+[`apps-script/BASE-TESOURO.md`](apps-script/BASE-TESOURO.md).
 Sem o código de acesso certo o script não devolve nada.
 
 ## Instalação
@@ -31,6 +36,7 @@ Sem o código de acesso certo o script não devolve nada.
 ## Testes (Node + Python)
 
 ```
+node testes/teste_base.js       # base do Tesouro: leitura do TG e mesmos números das 3 planilhas
 node testes/gerar_dados.js      # roda o Api.gs com cópias das planilhas em testes/fixtures/ (fora do repositório)
 python3 testes/telas.py         # telas em 360/390/1366 px, claro e escuro (Playwright)
 python3 testes/montar_simulacao.py  # site num arquivo só, com dados fixos (código logistica-2026)
