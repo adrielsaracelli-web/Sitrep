@@ -3,7 +3,8 @@
  * Extensões › Apps Script › colar este arquivo. Antes, em Bibliotecas (+), adicionar o projeto
  * "SITREP Logística – automação" pelo ID do script, com o identificador  Sitrep .
  *
- * Cria o menu "SITREP" na planilha. O botão relê o e-mail mais recente do TG e atualiza as 3 planilhas.
+ * Cria o menu "SITREP" na planilha. O botão relê o e-mail mais recente do TG, atualiza as 3 planilhas e mostra
+ * o resultado, inclusive o que deu errado.
  * Só funciona quando quem clica está logado no gns40.log (é o Gmail dele que tem os e-mails do TG).
  */
 function onOpen() {
@@ -14,6 +15,8 @@ function onOpen() {
 
 function atualizarAgora() {
   SpreadsheetApp.getActive().toast('Lendo os e-mails do TG…', 'SITREP', 10);
-  Sitrep.atualizarSitrepsAgora();
-  SpreadsheetApp.getActive().toast('Planilhas SITREP atualizadas com o último e-mail do TG.', 'SITREP', 10);
+  var ui = SpreadsheetApp.getUi(), texto;
+  try { texto = Sitrep.atualizarSitrepsAgora(); }
+  catch (err) { texto = 'NÃO ATUALIZOU:\n' + (err && err.message || err); }
+  ui.alert('SITREP', texto, ui.ButtonSet.OK);
 }

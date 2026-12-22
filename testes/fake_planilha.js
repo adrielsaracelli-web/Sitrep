@@ -1,19 +1,21 @@
 // Planilha de mentira para testar em Node o código que mexe nas planilhas (só o que o AtualizarSitreps.gs usa),
-// com um avaliador pequeno das fórmulas que o script escreve (SUM, SUMIF, COUNTIF, + e −).
+// com um avaliador pequeno das fórmulas que o script escreve (SUM, SUMIF, COUNTIF, + e −; separador ";").
 class Faixa {
   constructor(sh, r, c, nr, nc) { Object.assign(this, { sh, r, c, nr, nc }); }
   _cada(fn) { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) fn(this.r - 1 + i, this.c - 1 + j, i, j); }
-  getValues() { const o = []; for (let i = 0; i < this.nr; i++) { o.push([]); for (let j = 0; j < this.nc; j++) o[i].push(this.sh._cel(this.r - 1 + i, this.c - 1 + j).f ? '' : this.sh._cel(this.r - 1 + i, this.c - 1 + j).v); } return o; }
+  getValues() { const o = []; for (let i = 0; i < this.nr; i++) { o.push([]); for (let j = 0; j < this.nc; j++) { const cel = this.sh._cel(this.r - 1 + i, this.c - 1 + j); o[i].push(cel.f ? this.sh.valor(this.r + i, this.c + j, this.sh.ss) : cel.v); } } return o; }
   getValue() { return this.getValues()[0][0]; }
   setValues(m) { if (m.length !== this.nr || m.some(l => l.length !== this.nc)) throw new Error('setValues: tamanho errado'); this._cada((a, b, i, j) => { const c = this.sh._cel(a, b); c.v = m[i][j]; c.f = ''; }); return this; }
   setValue(v) { return this.setValues([[v]]); }
   setFormulas(m) { if (m.length !== this.nr || m.some(l => l.length !== this.nc)) throw new Error('setFormulas: tamanho errado'); this._cada((a, b, i, j) => { const c = this.sh._cel(a, b); c.f = m[i][j]; c.v = ''; }); return this; }
   setBackgrounds(m) { this._cada((a, b, i, j) => { this.sh._cel(a, b).bg = m[i][j]; }); return this; }
   setBackground(x) { this._cada((a, b) => { this.sh._cel(a, b).bg = x; }); return this; }
+  setFontWeight() { return this; }
+  setWrap() { return this; }
   setNumberFormat(x) { this._cada((a, b) => { this.sh._cel(a, b).fmt = x; }); return this; }
 }
 class Aba {
-  constructor(nome, m) { this.nome = nome; this.l = m.map(r => r.map(v => ({ v, f: '', bg: null }))); }
+  constructor(nome, m, ss) { this.nome = nome; this.ss = ss; this.l = m.map(r => r.map(v => ({ v, f: '', bg: null }))); }
   _cel(r, c) { while (this.l.length <= r) this.l.push([]); const l = this.l[r]; while (l.length <= c) l.push({ v: '', f: '', bg: null }); return l[c]; }
   getName() { return this.nome; }
   getDataRange() { const nc = Math.max(1, ...this.l.map(l => l.length)); return new Faixa(this, 1, 1, this.l.length, nc); }
@@ -22,6 +24,8 @@ class Aba {
   insertRowsAfter(r, n) { const mod = this.l[r - 1] || []; for (let i = 0; i < n; i++) this.l.splice(r, 0, mod.map(c => ({ v: '', f: '', bg: c.bg }))); }
   insertRowsBefore(r, n) { const mod = this.l[r - 1] || []; for (let i = 0; i < n; i++) this.l.splice(r - 1, 0, mod.map(c => ({ v: '', f: '', bg: c.bg }))); }
   deleteRows(r, n) { this.l.splice(r - 1, n); }
+  setFrozenRows() { }
+  setColumnWidth() { }
   // avaliador
   valor(r, c, ss) {
     const cel = (this.l[r - 1] || [])[c - 1]; if (!cel) return 0;
@@ -30,7 +34,8 @@ class Aba {
   }
 }
 class Planilha {
-  constructor(abas) { this.abas = Object.keys(abas).map(k => new Aba(k, abas[k])); }
+  constructor(abas) { this.abas = Object.keys(abas).map(k => new Aba(k, abas[k], this)); }
+  insertSheet(n) { const a = new Aba(n, [], this); this.abas.push(a); return a; }
   getSheets() { return this.abas; }
   getSheetByName(n) { return this.abas.find(a => a.nome === n) || null; }
 }
@@ -44,7 +49,7 @@ function faixa(txt, aba, ss) {
 }
 function ref(txt, aba, ss) { const m = txt.match(/^\$?([A-Z]+)\$?(\d+)$/); return aba.valor(+m[2], col(m[1]), ss); }
 const num = v => typeof v === 'number' ? v : (() => { const s = String(v || '').replace(/[^\d,.-]/g, ''); if (!s || s === '-') return 0; return parseFloat(s.replace(/\./g, '').replace(',', '.')) || 0; })();
-function args(s) { const o = []; let d = 0, cur = '', q = false; for (const ch of s) { if (ch === "'") q = !q; if (!q && ch === '(') d++; if (!q && ch === ')') d--; if (!q && d === 0 && ch === ',') { o.push(cur); cur = ''; } else cur += ch; } o.push(cur); return o; }
+function args(s) { const o = []; let d = 0, cur = '', q = false; for (const ch of s) { if (ch === "'") q = !q; if (!q && ch === '(') d++; if (!q && ch === ')') d--; if (!q && d === 0 && ch === ';') { o.push(cur); cur = ''; } else cur += ch; } o.push(cur); return o; }
 function avaliar(f, aba, ss) {
   if (/^IF\(/.test(f)) return 0;
   // troca cada função pelo número
@@ -61,6 +66,7 @@ function avaliar(f, aba, ss) {
     }
     s = s.slice(0, m.index) + '(' + v + ')' + s.slice(m.index + m[0].length);
   }
+  if (/[;,]/.test(s)) throw new Error('fórmula com separador errado: ' + f);
   s = s.replace(/\$?([A-Z]+)\$?(\d+)/g, (x, c, r) => '(' + num(aba.valor(+r, col(c), ss)) + ')');
   return Math.round(Function('return ' + s)() * 100) / 100;
 }
