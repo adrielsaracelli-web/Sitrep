@@ -7,7 +7,8 @@
  * Nada é gravado nas planilhas.
  *
  * INSTALAÇÃO (uma vez, na conta dona das planilhas):
- *  1. script.google.com › Novo projeto › nome "SITREP Logística – API" › colar este arquivo.
+ *  1. script.google.com › Novo projeto › nome "SITREP Logística – API" › colar este arquivo e,
+ *     em Arquivos › + › Script, o Recursos.gs (regra de qual recurso é cada PI).
  *  2. Trocar CODIGO_INICIAL (mínimo 8 caracteres) e rodar uma vez  definirCodigoDoApp  (▶ Executar) e autorizar.
  *  3. Rodar  testarLeitura  e conferir no log os totais por OM.
  *  4. Implantar › Nova implantação › App da Web
@@ -135,33 +136,6 @@ function num_(v) {
 }
 function r2_(n) { return Math.round(n * 100) / 100; }
 function norm_(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
-
-/** pura · PI sem pontos (G471FC501L0) → com pontos (G.471.FC.5.0.1.L0). PI já pontuado ou curto volta igual. */
-function piPontos_(pi) {
-  var s = String(pi || '').trim();
-  if (s.indexOf('.') >= 0 || s.length !== 11) return s;
-  return [s[0], s.slice(1, 4), s.slice(4, 6), s[6], s[7], s[8], s.slice(9)].join('.');
-}
-
-/** pura · recurso pelo PI, nos mesmos rótulos da planilha de Empenhos. */
-function recursoDoPi_(pi) {
-  var s = String(pi || '').replace(/\./g, '').toUpperCase();
-  if (/^P3DR/.test(s)) return 'PROGEM – PDR (docagem)';
-  if (/^(P|Y3E2|L4A1)/.test(s)) return 'PROGEM – Manutenção corrente';
-  if (/^G471FC/.test(s)) return 'FC – Funcionamento';
-  if (/^G471MN/.test(s)) return 'MN – Manutenção';
-  if (/^Z4C3SL/.test(s)) return 'SL – Sobras lícitas';
-  if (/^Z4C3HB/.test(s)) return 'HB – Habitabilidade';
-  if (/^X488DV/.test(s)) return 'DV – Despesas variadas';
-  if (/^X488DP/.test(s)) return 'Diárias';
-  if (/^B441MR/.test(s)) return 'B.MR – Manutenção de rancho';
-  if (/^B44101/.test(s)) return 'B.441.01 – Alimentação (rancho)';
-  if (/^O427/.test(s)) return 'O.427 – Comunicação institucional';
-  if (/^OCS9/.test(s)) return 'O.CS9 – Emprego conjunto';
-  if (/^Y3E9/.test(s)) return 'IACIT';
-  if (/^Z470/.test(s)) return 'Combustível';
-  return 'Outros';
-}
 
 /** pura · sigla curta do recurso para o selo da tela */
 function siglaRecurso_(rec) {
