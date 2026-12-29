@@ -66,15 +66,10 @@ ok('pedido: código, ano e cache por ano', () => {
 ok('PAR: só as 10 primeiras pendentes, por prioridade e ordem da planilha', () => {
   const m = carregar.ler('2027-planos/par')['PAR 2027'], p = vazia.lerDados_('').planos.par, t = m.find(l => l[14] === 'TOTAL');
   const linhas = ['Urgente', 'Alta', 'Média', 'Baixa'].flatMap(q => m.filter(l => /^\d+$/.test(l[0]) && l[4] === q && !/^adquirido/.test(l[11]))).slice(0, 10);
-  assert.deepEqual(p.itens.map(x => x.n), linhas.map(l => l[0])); p.itens.forEach((x, i) => perto(x.valor, vazia.num_(linhas[i][10])));
+  assert.deepEqual(p.itens.map(x => x.n), linhas.map(l => l[0])); p.itens.forEach((x, i) => { perto(x.valor, vazia.num_(linhas[i][10])); assert.equal(x.item, linhas[i][2].trim()); });
   assert.equal(p.itens.length, 10); assert.equal(p.pendentes, Number(t[15]) + Number(t[17]));
   // só estes campos vão ao app: a justificativa e a observação ficam na planilha
   p.itens.forEach(x => assert.deepEqual(Object.keys(x), ['n', 'secao', 'item', 'tipo', 'prioridade', 'qtd', 'valor', 'situacao', 'falta', 'conferir']));
-});
-ok('PAR e periódicas: item de segurança física sai sem descrição', () => {
-  ['Grade no paiol', 'Munição de treino', 'Coldre', 'Câmera de CFTV', 'Cofre'].forEach(x => assert(/^Item de seg/.test(vazia.nomeNoApp_(x, 'CGS')), x));
-  assert(/^Item de seg/.test(vazia.nomeNoApp_('Qualquer coisa', 'Segurança Orgânica')));
-  ['Rádio para comunicação', 'Upgrade de computador', 'Balsa salva-vidas', 'Seguro de viatura'].forEach(x => assert.equal(vazia.nomeNoApp_(x, 'CGS'), x));
 });
 ok('FC: linhas e NE somam o TOTAL da planilha', () => {
   const f = vazia.lerDados_('').planos.fc, s = c => f.linhas.reduce((a, l) => a + l[c], 0);

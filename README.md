@@ -31,8 +31,7 @@ Cada planilha tem a sua posição; quando os dias diferem, falta relatório ou o
 PI novo cadastrado na BASE passa a valer no app sem mexer no script.
 
 **Planos.** Não dependem do exercício escolhido. O PAR vai de Urgente a Baixa e, no empate, segue a ordem da planilha;
-itens de segurança física (paiol, grades, armamento, CFTV) aparecem só como "Item de segurança", e a justificativa e a
-observação não saem da planilha. Planilha fora do ar ou com erro de fórmula vira aviso e não derruba o app.
+a justificativa e a observação não saem da planilha. Planilha fora do ar ou com erro de fórmula vira aviso e não derruba o app.
 
 **Endereços das planilhas.** Ficam em `apps-script/Planilhas.gs`, que não entra neste repositório público
 (modelo: `Planilhas.exemplo.gs`).

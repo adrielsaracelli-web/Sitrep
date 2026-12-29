@@ -1,7 +1,7 @@
 // Carrega o Api.gs em Node (as funções puras não usam o Google) e devolve as funções.
 // planilhas(conjunto) imita o SpreadsheetApp sobre as cópias em testes/fixtures/ (fora do repositório).
 const fs = require('fs'), path = require('path');
-const NOMES = ['montarDadosApp_', 'montarPlanos_', 'nomeNoApp_', 'lerDados_', 'exercicioPadrao_', 'num_', 'piPontos_', 'recursoDoPi_', 'regrasDaBase_', 'siglaRecurso_', 'dataBrDe_', 'lerFonte_', 'codigoConfere_', 'tratarPedido_', 'brl_', 'OMS', 'REGRAS_PI'];
+const NOMES = ['montarDadosApp_', 'montarPlanos_', 'lerDados_', 'exercicioPadrao_', 'num_', 'piPontos_', 'recursoDoPi_', 'regrasDaBase_', 'siglaRecurso_', 'dataBrDe_', 'lerFonte_', 'codigoConfere_', 'tratarPedido_', 'brl_', 'OMS', 'REGRAS_PI'];
 const ler = p => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', p + '.json'), 'utf8'));
 
 const col = a1 => a1.match(/^[A-Z]+/)[0].split('').reduce((s, c) => s * 26 + c.charCodeAt(0) - 64, 0);

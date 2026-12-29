@@ -424,11 +424,6 @@ function linhaCab_(m, a, col, b) {
   for (var i = 0; i < m.length; i++) if (norm_(cel_(m[i], 0)) === a && norm_(cel_(m[i], col)).indexOf(b) === 0) return i;
   return -1;
 }
-/* Itens que descrevem a segurança física da OM: o app mostra só "Item de segurança"; a descrição não sai da planilha. */
-var RE_SEGURANCA = /\b(PAIOL|PAIOIS|VULNERAVE(L|IS)|ARMAMENTOS?|PISTOLAS?|FUZI(L|S)|COLDRES?|MUNICAO|MUNICOES|GRADES?|GRADEAMENTO|CFTV|CAMERAS?|COFRES?|PORTA ABERTA|CERCAS?)\b/;
-function reservado_(item, secao) { return RE_SEGURANCA.test(norm_(item)) || /^SEGURANCA/.test(norm_(secao)); }
-function nomeNoApp_(item, secao) { return reservado_(item, secao) ? 'Item de segurança (ver na planilha)' : item; }
-
 var ORDEM_PRIORIDADE = { URGENTE: 0, ALTA: 1, MEDIA: 2, BAIXA: 3 };
 /** pura · as primeiras prioridades ainda não adquiridas: Urgente, Alta, Média, Baixa; no empate, a ordem da planilha.
     Não leva ao app a justificativa nem a observação. */
@@ -440,7 +435,7 @@ function lerPar_(m) {
     var l = m[i], n = String(cel_(l, 0)).trim(), item = String(cel_(l, c.item)).trim(), sit = String(cel_(l, c.sit)).trim();
     if (!/^\d+$/.test(n) || !item || /^ADQUIRIDO/.test(norm_(sit))) continue;
     var sec = String(cel_(l, c.sec)).trim(), pri = String(cel_(l, c.pri)).trim(), o = ORDEM_PRIORIDADE[norm_(pri)];
-    L.push({ n: n, secao: sec, item: nomeNoApp_(item, sec), tipo: String(cel_(l, c.tipo)).trim(), prioridade: pri, qtd: String(cel_(l, c.qtd)).trim(), valor: num_(cel_(l, c.total)),
+    L.push({ n: n, secao: sec, item: item, tipo: String(cel_(l, c.tipo)).trim(), prioridade: pri, qtd: String(cel_(l, c.qtd)).trim(), valor: num_(cel_(l, c.total)),
       situacao: sit.replace(/^⚠\s*/, ''), falta: sit.charAt(0) === '⚠', conferir: /CONFER/.test(norm_(cel_(l, c.obs))), ordem: (o === undefined ? 4 : o) * 10000 + i });
   }
   L.sort(function (a, b) { return a.ordem - b.ordem; });
@@ -478,7 +473,7 @@ function lerPeriodicas_(m) {
     var v = num_(cel_(l, c.valor)), prox = dataIso_(cel_(l, c.prox)), tem = /^\d{4}-/.test(prox), meses = [];
     for (var k = 0; k < 12 && c.jan >= 0; k++) if (String(cel_(l, c.jan + k)).trim() === '●') { meses.push(k); out.meses[k].n++; out.meses[k].valor = r2_(out.meses[k].valor + v); }
     var sec = String(cel_(l, c.sec)).trim();
-    out.itens.push({ item: nomeNoApp_(item, sec), secao: sec, periodicidade: String(cel_(l, c.per)).trim(), valor: v, total: num_(cel_(l, c.total)),
+    out.itens.push({ item: item, secao: sec, periodicidade: String(cel_(l, c.per)).trim(), valor: v, total: num_(cel_(l, c.total)),
       proxima: tem ? prox : '', comecar: tem ? dataIso_(cel_(l, c.ini)) : '', falta: tem ? '' : prox.replace(/^⚠\s*/, '') || 'falta preencher', meses: meses });
   }
   out.total = r2_(out.meses.reduce(function (s, x) { return s + x.valor; }, 0));
