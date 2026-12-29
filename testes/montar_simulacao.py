@@ -8,7 +8,7 @@ html = ler('index.html')
 dados = open(os.path.join(R, 'saida', 'dados.json'), encoding='utf-8').read()
 fake = ("window.SITREP_FAKE=async(a,p)=>{await new Promise(r=>setTimeout(r,250));"
         "if(p.k!=='logistica-2026')return{ok:false,erro:'codigo'};"
-        "return a==='entrar'?{ok:true}:JSON.parse(" + json.dumps(dados) + ");};")
+        "return a==='entrar'?{ok:true}:(d=>d.anos[p.ano]||d.auto)(JSON.parse(" + json.dumps(dados) + "));};")
 html = html.replace('url(acanto.webp)', 'url(' + b64('acanto.webp', 'image/webp') + ')')
 html = re.sub(r'<link rel="manifest"[^>]*>\n?', '', html)
 html = html.replace('href="icones/icone-192.webp"', 'href="' + b64('icones/icone-192.webp', 'image/webp') + '"')

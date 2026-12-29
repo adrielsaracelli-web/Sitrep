@@ -1,13 +1,19 @@
 /**
- * Api.gs — SITREP Logística · API do app de recursos (v1, 19/12/2026)
+ * Api.gs — SITREP Logística · API do app de recursos (v2, 29/12/2026)
  *
  * O app (site no GitHub Pages) pede os dados a este script e recebe um JSON.
- * O script só LÊ as 4 planilhas de fechamento que a Logística já mantém:
- *   SITREP Saldos · SITREP Empenhos 2026 · SITREP Restos a Pagar · Histórico de Recursos.
- * Nada é gravado nas planilhas.
+ * O script só LÊ as planilhas que a Logística já mantém; nada é gravado nelas:
+ *   por exercício (2027 vivas, 2026 para consulta): SITREP Saldos · Empenhos · Restos a Pagar;
+ *   para todos os anos: Histórico de Recursos;
+ *   planos do ano: PAR (só as 10 primeiras prioridades), Funcionamento (FC) e Aquisições Periódicas.
+ * Os endereços ficam em Planilhas.gs, que não vai para o GitHub (o repositório é público).
+ *
+ * Qual ano aparece: o mais novo que já tiver relatório do Tesouro. Até a 1ª carga de 2027 o app
+ * mostra 2026; quando a data entrar em COLAR TG!C2, passa sozinho para 2027.
  *
  * INSTALAÇÃO (uma vez, na conta dona das planilhas):
- *  1. script.google.com › Novo projeto › nome "SITREP Logística – API" › colar este arquivo.
+ *  1. script.google.com › Novo projeto › nome "SITREP Logística – API" › colar este arquivo e,
+ *     em Arquivos › + › Script, o Planilhas.gs preenchido (modelo: Planilhas.exemplo.gs).
  *  2. Trocar CODIGO_INICIAL (mínimo 8 caracteres) e rodar uma vez  definirCodigoDoApp  (▶ Executar) e autorizar.
  *  3. Rodar  testarLeitura  e conferir no log os totais por OM.
  *  4. Implantar › Nova implantação › App da Web
@@ -15,6 +21,7 @@
  *     Copiar o URL que termina em /exec e colar no arquivo docs/config.js do app.
  *  5. Para mudar o código depois: alterar CODIGO_INICIAL e rodar definirCodigoDoApp de novo
  *     (todos os aparelhos pedem o código novo na próxima abertura).
+ *  6. Exercício novo: acrescentar o ano em Planilhas.gs, trocar o bloco "planos" e publicar nova versão da implantação.
  *
  * Segurança: sem o código certo o script devolve só {ok:false}. Depois de 20 erros em
  * 10 minutos ele fica 10 minutos sem responder a ninguém (freio contra tentativa e erro).
@@ -23,15 +30,14 @@
  */
 
 var CODIGO_INICIAL = 'TROCAR-ANTES-DE-RODAR';
-var API_VERSAO = 2;
+var API_VERSAO = 4;
 var API_CACHE_SEG = 60;
 
-var PLANILHAS = {
-  saldos: '1Jl4m1z2PPv1wvPH8fAiaEHjDbMYAKX3NkQi20voSHhU',     // SITREP Saldos – GPNSUL e Navios
-  empenhos: '1eDpgBjuBrvna6LwioUXUpZtjz1NwRmsml9qS90XUQw4',   // SITREP Empenhos 2026 – GPNSUL e Navios
-  rp: '11pSAPxsUDHsHzJNBwNq7he99jRxYAOSOPL4r7Nct2aM',         // SITREP Restos a Pagar – GPNSUL e Navios
-  historico: '1u8hJL4G4DtgIXCohrXslRO7ioHvyE8WPtm5__Qgk6zo'   // Histórico de Recursos
-};
+var FONTES = ['saldos', 'empenhos', 'rp'];
+var NOME_FONTE = { saldos: 'Saldos', empenhos: 'Empenhos', rp: 'Restos a Pagar' };
+var PLANOS = ['par', 'fc', 'periodicas'];
+var NOME_PLANO = { par: 'PAR', fc: 'Funcionamento (FC)', periodicas: 'Aquisições Periódicas' };
+var PAR_QUANTOS = 10;
 
 /* Ordem fixa das OM (a mesma dos SITREPs). "abas" = nomes possíveis da aba em cada planilha. */
 var OMS = [
@@ -46,17 +52,20 @@ function definirCodigoDoApp() {
   if (!CODIGO_INICIAL || CODIGO_INICIAL.length < 8 || CODIGO_INICIAL === 'TROCAR-ANTES-DE-RODAR')
     throw new Error('Escreva um código de pelo menos 8 caracteres em CODIGO_INICIAL.');
   PropertiesService.getScriptProperties().setProperty('CODIGO_APP', CODIGO_INICIAL);
-  CacheService.getScriptCache().removeAll(['api_dados', 'api_erros']);
+  CacheService.getScriptCache().removeAll(['api_erros', 'api_dados_auto'].concat(anos_().map(function (a) { return 'api_dados_' + a; })));
   Logger.log('Código do app definido. Informe-o só a quem pode ver o app.');
 }
 
 /** Roda pelo editor para conferir a leitura antes de implantar. */
 function testarLeitura() {
-  var d = montarDadosApp_(lerPlanilhas_(), new Date());
+  var d = lerDados_('');
+  Logger.log('Exercício mostrado: ' + d.exercicio + ' · anos com dados: ' + d.exercicios.filter(function (x) { return x.temDados; }).map(function (x) { return x.ano; }).join(', '));
+  FONTES.forEach(function (f) { Logger.log(NOME_FONTE[f] + ': ' + (d.fontes[f].posicao || 'aguardando o relatório') + ' ' + d.fontes[f].aviso); });
   d.oms.forEach(function (o) {
     Logger.log(o.curto + ': disponível ' + o.saldo.saldo + ' · empenhado ' + o.empenhado.empenhado + ' · RP a liquidar ' + o.rp.aLiquidar);
   });
-  Logger.log('Alertas: ' + d.alertas.length + ' · tamanho do JSON: ' + JSON.stringify(d).length + ' caracteres');
+  if (d.planos) Logger.log('Planos ' + d.planos.ano + ': ' + d.planos.par.itens.length + ' prioridades do PAR · FC ' + d.planos.fc.linhas.length + ' linhas · ' + d.planos.periodicas.itens.length + ' aquisições periódicas ' + d.planos.avisos.join(' | '));
+  Logger.log('Alertas: ' + d.alertas.length + ' · avisos: ' + d.avisos.length + ' · tamanho do JSON: ' + JSON.stringify(d).length + ' caracteres');
   Logger.log(d.sitrep);
 }
 
@@ -88,14 +97,16 @@ function tratarPedido_(p) {
     return { ok: false, erro: 'codigo' };
   }
   if (p.acao === 'entrar') return { ok: true, versao: API_VERSAO };
+  var ano = PLANILHAS.exercicios[String(p.ano || '')] ? String(p.ano) : '';
+  var chave = 'api_dados_' + (ano || 'auto');
   if (!p.fresco) {
-    var c = cache.get('api_dados');
+    var c = cache.get(chave);
     if (c) { var o = JSON.parse(c); o.doCache = true; return o; }
   }
-  var dados = montarDadosApp_(lerPlanilhas_(), new Date());
+  var dados = lerDados_(ano);
   dados.ok = true;
   dados.versao = API_VERSAO;
-  try { cache.put('api_dados', JSON.stringify(dados), API_CACHE_SEG); } catch (err) { /* grande demais para o cache: segue sem */ }
+  try { cache.put(chave, JSON.stringify(dados), API_CACHE_SEG); } catch (err) { /* grande demais para o cache: segue sem */ }
   return dados;
 }
 
@@ -107,15 +118,60 @@ function codigoConfere_(a, b) {
   return d === 0;
 }
 
-/** Lê as 4 planilhas como texto (o mesmo que aparece na tela). */
-function lerPlanilhas_() {
-  var t = {};
-  Object.keys(PLANILHAS).forEach(function (k) {
-    var ss = SpreadsheetApp.openById(PLANILHAS[k]), abas = {};
-    ss.getSheets().forEach(function (sh) { abas[sh.getName()] = sh.getDataRange().getDisplayValues(); });
-    t[k] = abas;
+/** Anos cadastrados em Planilhas.gs, do mais novo para o mais antigo. */
+function anos_() { return Object.keys(PLANILHAS.exercicios).sort().reverse(); }
+
+/** Lê e monta um exercício. ano vazio = o mais novo que já tem relatório do Tesouro. */
+function lerDados_(ano) {
+  var anos = anos_(), abertas = {}, situacao = anos.map(function (a) {
+    abertas[a] = abrirExercicio_(a);
+    return { ano: a, temDados: temRelatorio_(abertas[a], a) };
   });
-  return t;
+  var escolhido = ano || exercicioPadrao_(situacao);
+  var t = {};
+  FONTES.forEach(function (f) { t[f] = lerAbas_(abertas[escolhido][f]); });
+  t.historico = lerAbas_(SpreadsheetApp.openById(PLANILHAS.historico));
+  var d = montarDadosApp_(t, new Date(), escolhido, situacao);
+  d.planos = lerPlanos_();
+  return d;
+}
+/** PAR, FC e Aquisições Periódicas: não dependem do exercício escolhido. Uma planilha com problema vira aviso e não derruba o app. */
+function lerPlanos_() {
+  var P = PLANILHAS.planos;
+  if (!P) return null;
+  var t = {}, falhas = [];
+  PLANOS.forEach(function (k) {
+    try {
+      var sh = SpreadsheetApp.openById(P[k]).getSheets()[0];   // a 1ª aba é a que vale nas três
+      t[k] = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), { par: 13, fc: 6, periodicas: 24 }[k])).getDisplayValues();
+    } catch (err) { falhas.push(NOME_PLANO[k] + ': não consegui abrir a planilha'); }
+  });
+  return montarPlanos_(t, P.ano, falhas);
+}
+function abrirExercicio_(ano) {
+  var o = {};
+  FONTES.forEach(function (f) { o[f] = SpreadsheetApp.openById(PLANILHAS.exercicios[ano][f]); });
+  return o;
+}
+/** 2027 em diante: há data do próprio ano em COLAR TG!C2 de alguma das três. 2026 (sem essa aba): sempre tem dados. */
+function temRelatorio_(planilhas, ano) {
+  return FONTES.some(function (f) {
+    var sh = planilhas[f].getSheetByName('COLAR TG');
+    return !sh || dataBrDe_(sh.getRange('C2').getDisplayValue(), ano).slice(-4) === String(ano);
+  });
+}
+/** Texto das abas (o mesmo que aparece na tela), só o pedaço que o app usa. */
+function lerAbas_(ss) {
+  var abas = {};
+  ss.getSheets().forEach(function (sh) {
+    var n = sh.getName(), linhas = sh.getLastRow(), cols = sh.getLastColumn();
+    if (/^SIPLAD/.test(n) || !linhas || !cols) return;
+    if (n === 'BASE') { linhas = Math.min(linhas, 40); }                      // só a tabela de regras de PI
+    if (n === 'COLAR TG') { linhas = Math.min(linhas, 40); cols = Math.min(cols, 23); }   // data, situação e células novas
+    if (/HIST[ÓO]RICO/i.test(ss.getName())) linhas = Math.min(linhas, 40);    // o quadro; a lista de NE não vai ao app
+    abas[n] = sh.getRange(1, 1, linhas, cols).getDisplayValues();
+  });
+  return abas;
 }
 
 /* ====================================================================================
@@ -143,24 +199,36 @@ function piPontos_(pi) {
   return [s[0], s.slice(1, 4), s.slice(4, 6), s[6], s[7], s[8], s.slice(9)].join('.');
 }
 
+/* Regras de PI, na ordem em que valem: [recurso, posição do trecho no PI, trecho].
+   São as mesmas da aba BASE das planilhas de Empenhos e RP de 2027; quando a BASE pode ser lida, vale a da planilha. */
+var REGRAS_PI = [
+  ['Operação Taquari (créd. extraordinário)', 1, 'OCS7'], ['Operação Taquari (créd. extraordinário)', 10, 'RX'],
+  ['PROGEM – PDR (docagem)', 1, 'P3DR'], ['PROGEM – Manutenção corrente', 1, 'P'], ['PROGEM – Manutenção corrente', 1, 'Y3E2'], ['PROGEM – Manutenção corrente', 1, 'L4A1'],
+  ['FC – Funcionamento', 5, 'FC'], ['MN – Manutenção', 5, 'MN'], ['SL – Sobras lícitas', 5, 'SL'], ['DV – Despesas variadas', 5, 'DV'],
+  ['B.MR – Manutenção de rancho', 5, 'MR'], ['HB – Habitabilidade', 5, 'HB'],
+  ['B.441.01 – Alimentação (rancho)', 1, 'B44101'], ['B.441.01 – Alimentação (rancho)', 1, 'B44105'],
+  ['O.427 – Comunicação institucional', 1, 'O427'], ['O.CS9 – Emprego conjunto', 1, 'OCS9'],
+  ['Diárias', 5, 'DP'], ['Manobras (ComOpNav)', 5, 'MM'], ['IACIT', 1, 'Y3E9'], ['Combustível', 1, 'Z470']
+];
 /** pura · recurso pelo PI, nos mesmos rótulos da planilha de Empenhos. */
-function recursoDoPi_(pi) {
-  var s = String(pi || '').replace(/\./g, '').toUpperCase();
-  if (/^P3DR/.test(s)) return 'PROGEM – PDR (docagem)';
-  if (/^(P|Y3E2|L4A1)/.test(s)) return 'PROGEM – Manutenção corrente';
-  if (/^G471FC/.test(s)) return 'FC – Funcionamento';
-  if (/^G471MN/.test(s)) return 'MN – Manutenção';
-  if (/^Z4C3SL/.test(s)) return 'SL – Sobras lícitas';
-  if (/^Z4C3HB/.test(s)) return 'HB – Habitabilidade';
-  if (/^X488DV/.test(s)) return 'DV – Despesas variadas';
-  if (/^X488DP/.test(s)) return 'Diárias';
-  if (/^B441MR/.test(s)) return 'B.MR – Manutenção de rancho';
-  if (/^B44101/.test(s)) return 'B.441.01 – Alimentação (rancho)';
-  if (/^O427/.test(s)) return 'O.427 – Comunicação institucional';
-  if (/^OCS9/.test(s)) return 'O.CS9 – Emprego conjunto';
-  if (/^Y3E9/.test(s)) return 'IACIT';
-  if (/^Z470/.test(s)) return 'Combustível';
-  return 'Outros';
+function recursoDoPi_(pi, regras) {
+  var s = String(pi || '').replace(/\./g, '').toUpperCase(), r = regras && regras.length ? regras : REGRAS_PI;
+  for (var i = 0; i < r.length; i++) if (s.substr(r[i][1] - 1, r[i][2].length) === r[i][2]) return r[i][0];
+  return 'Outros recursos';
+}
+/** pura · acha a tabela "recurso | posição | trecho | ordem" na aba BASE. Sem ela, devolve [] (valem as REGRAS_PI). */
+function regrasDaBase_(m) {
+  var out = [];
+  (m || []).forEach(function (l) {
+    for (var c = 0; c + 3 < l.length; c++)
+      if (/[A-Za-z]{2}/.test(l[c]) && /^\d{1,2}$/.test(l[c + 1]) && /^[A-Z][A-Z0-9]{0,10}$/.test(l[c + 2]) && /^\d{1,2}$/.test(l[c + 3])) { out.push([String(l[c]).trim(), Number(l[c + 1]), l[c + 2]]); break; }
+  });
+  return out;
+}
+/** pura · rótulo antigo da planilha de 2026 → o de hoje */
+function rotuloRecurso_(r) {
+  r = String(r || '').trim();
+  return r === 'PROGEM – Manutenção' ? 'PROGEM – Manutenção corrente' : r === 'Outros' ? 'Outros recursos' : r;
 }
 
 /** pura · sigla curta do recurso para o selo da tela */
@@ -170,7 +238,7 @@ function siglaRecurso_(rec) {
   if (/^PROGEM/.test(r)) return 'PROGEM';
   if (/^B\.441\.01/.test(r)) return 'ALIM';
   if (/^Opera/.test(r)) return 'TAQ';
-  var fixas = { 'IACIT': 'IACIT', 'Diárias': 'DIÁR.', 'Combustível': 'COMB.', 'Manobras (ComOpNav)': 'MANOB.', 'Outros': 'OUTR.' };
+  var fixas = { 'IACIT': 'IACIT', 'Diárias': 'DIÁR.', 'Combustível': 'COMB.', 'Manobras (ComOpNav)': 'MANOB.', 'Outros': 'OUTR.', 'Outros recursos': 'OUTR.' };
   if (fixas[r]) return fixas[r];
   var m = r.match(/^([A-Z][A-Z.0-9]*)\s+–/);
   if (m) return m[1];
@@ -197,16 +265,36 @@ function colunas_(cab, mapa) {
 }
 function cel_(linha, i) { return i >= 0 && i < linha.length ? linha[i] : ''; }
 
-/** pura · posição do TG no título ("SALDO DO TG DE 09DEZ (… recebidos em 10DEZ)") */
-function posicaoTG_(titulo) {
-  var m = String(titulo || '').match(/TG DE (\d{2}[A-Z]{3})/i);
-  var r = String(titulo || '').match(/recebid\w* em (\d{2}[A-Z]{3})/i);
-  return { tg: m ? m[1].toUpperCase() : '', recebido: r ? r[1].toUpperCase() : '' };
+var MESES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+/** pura · acha uma data em "05/01/2027", "09DEZ" ou "posição 26DEZ" → "dd/mm/aaaa" ('' se não houver) */
+function dataBrDe_(txt, ano) {
+  var s = String(txt || ''), m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return m[0];
+  m = s.toUpperCase().match(/(?:POSIÇÃO|TG DE) (\d{2})([A-Z]{3})\b/);
+  var i = m ? MESES.indexOf(m[2]) : -1;
+  return i >= 0 ? m[1] + '/' + (i < 9 ? '0' : '') + (i + 1) + '/' + ano : '';
+}
+/** pura · posição e situação da carga de uma planilha: COLAR TG (2027 em diante) ou os títulos (2026) */
+function lerFonte_(abas, ano) {
+  var c = (abas || {})['COLAR TG'], out = { posicao: '', aviso: '', novas: [] };
+  if (!c) {
+    var g = (abas || {}).GPNSUL || [];
+    out.posicao = dataBrDe_(cel_(g[0] || [], 0), ano) || dataBrDe_(cel_(g[1] || [], 0), ano);
+    return out;
+  }
+  var l2 = c[1] || [], sit = String(cel_(l2, 4)).trim();
+  out.posicao = dataBrDe_(cel_(l2, 2), ano);
+  if (out.posicao && out.posicao.slice(-4) !== String(ano)) out.aviso = 'a data em COLAR TG é ' + out.posicao + ', fora do exercício de ' + ano;
+  else if (sit.charAt(0) === '⚠') out.aviso = sit.replace(/^⚠\s*/, '');
+  // células de crédito que o TG trouxe e ainda não estão nas abas (Saldos, P4:W)
+  if (/CÉLULAS NOVAS/.test(cel_(c[2] || [], 15))) for (var i = 3; i < c.length && String(cel_(c[i], 20)).trim(); i++)
+    out.novas.push({ ptres: c[i][16], fr: c[i][17], nd: c[i][18], ugr: String(c[i][19]), pi: piPontos_(c[i][20]), saldo: num_(c[i][22]) });
+  return out;
 }
 
 /* ---------- SITREP Saldos ---------- */
 /** pura */
-function lerSaldosOm_(m) {
+function lerSaldosOm_(m, regras) {
   var out = { titulo: cel_(m[0] || [], 0), celulas: [], total: { saldo: 0, residual: 0, ceimrg: 0, emProcesso: 0 } };
   var h = -1;
   for (var i = 0; i < m.length; i++) if (norm_(cel_(m[i], 1)) === 'PTRES') { h = i; break; }
@@ -222,7 +310,7 @@ function lerSaldosOm_(m) {
     var rpTxt = String(cel_(l, c.rp));
     out.celulas.push({
       ptres: String(cel_(l, c.ptres)).trim(), fr: String(cel_(l, c.fr)).trim(), nd: String(cel_(l, c.nd)).trim(),
-      pi: piPontos_(pi), recurso: recursoDoPi_(pi), rp: /RP 1/.test(rpTxt) ? 1 : /RP 2/.test(rpTxt) ? 2 : 0,
+      pi: piPontos_(pi), recurso: recursoDoPi_(pi, regras), rp: /RP 1/.test(rpTxt) ? 1 : /RP 2/.test(rpTxt) ? 2 : 0,
       saldo: num_(cel_(l, c.saldo)), residual: num_(cel_(l, c.residual)), ceimrg: num_(cel_(l, c.ceimrg)), emProcesso: num_(cel_(l, c.proc)),
       obs: String(cel_(l, c.obs)).trim(), mov: String(cel_(l, c.mov)).trim()
     });
@@ -252,20 +340,36 @@ function blocos_(m) {
   return out;
 }
 
+/** pura · soma a lista de NE por recurso. O quadro de cada aba junta em "Outros recursos" o que não tem linha própria
+    (ex.: HB ou Taquari no GPNSUL); a lista traz o recurso certo. Se a soma não fechar com o TOTAL, vale o quadro. */
+function porRecurso_(lista, quadro, campos, total, campoTotal) {
+  var mapa = {}, ordem = [];
+  lista.forEach(function (n) {
+    if (!mapa[n.recurso]) { mapa[n.recurso] = { recurso: n.recurso, nNE: 0 }; campos.forEach(function (c) { mapa[n.recurso][c] = 0; }); ordem.push(n.recurso); }
+    mapa[n.recurso].nNE++;
+    campos.forEach(function (c) { mapa[n.recurso][c] = r2_(mapa[n.recurso][c] + n[c]); });
+  });
+  var L = ordem.map(function (k) { return mapa[k]; });
+  var soma = L.reduce(function (s, x) { return s + x[campoTotal]; }, 0);
+  return Math.abs(soma - total[campoTotal]) < 0.01 ? { linhas: L, fecha: true } : { linhas: quadro, fecha: false };
+}
+
 /* ---------- SITREP Empenhos ---------- */
 /** pura */
 function lerEmpenhosOm_(m) {
   var b = blocos_(m);
   var cq = colunas_(b.cabQuadro, { rec: 'RECURSO', pis: 'PI', n: 'N', emp: 'EMPENHADO', lap: 'LIQUIDADO A PAGAR', pago: 'PAGO', aliq: 'A LIQUIDAR' });
   var lin = function (l) { return { empenhado: num_(cel_(l, cq.emp)), liqAPagar: num_(cel_(l, cq.lap)), pago: num_(cel_(l, cq.pago)), aLiquidar: num_(cel_(l, cq.aliq)), nNE: num_(cel_(l, cq.n)) }; };
-  var porRecurso = b.quadro.map(function (l) { var o = lin(l); o.recurso = String(cel_(l, cq.rec)).trim(); o.pis = String(cel_(l, cq.pis)).trim(); return o; });
+  var porRecurso = b.quadro.map(function (l) { var o = lin(l); o.recurso = rotuloRecurso_(cel_(l, cq.rec)); o.pis = String(cel_(l, cq.pis)).trim(); return o; });
   var total = b.total ? lin(b.total) : { empenhado: 0, liqAPagar: 0, pago: 0, aLiquidar: 0, nNE: 0 };
   var cl = colunas_(b.cabLista, { rec: 'RECURSO', pi: 'PI', ne: 'NE', em: 'EMISSAO', uge: 'UGE', d: 'DESCRICAO', emp: 'EMPENHADO', lap: 'LIQUIDADO A PAGAR', pago: 'PAGO', aliq: 'A LIQUIDAR' });
   var nes = b.lista.map(function (l) {
-    return { recurso: String(cel_(l, cl.rec)).trim(), pi: piPontos_(cel_(l, cl.pi)), ne: String(cel_(l, cl.ne)).trim(), emissao: dataIso_(cel_(l, cl.em)),
+    return { recurso: rotuloRecurso_(cel_(l, cl.rec)), pi: piPontos_(cel_(l, cl.pi)), ne: String(cel_(l, cl.ne)).trim(), emissao: dataIso_(cel_(l, cl.em)),
       d: String(cel_(l, cl.d)).trim(), emp: num_(cel_(l, cl.emp)), lap: num_(cel_(l, cl.lap)), pago: num_(cel_(l, cl.pago)), aliq: num_(cel_(l, cl.aliq)) };
   });
-  return { porRecurso: porRecurso, total: total, nes: nes, fonte: cel_(m[1] || [], 0) };
+  var pr = porRecurso_(nes.map(function (n) { return { recurso: n.recurso, empenhado: n.emp, liqAPagar: n.lap, pago: n.pago, aLiquidar: n.aliq }; }),
+    porRecurso, ['empenhado', 'liqAPagar', 'pago', 'aLiquidar'], total, 'empenhado');
+  return { porRecurso: pr.linhas, fecha: pr.fecha, total: total, nes: nes };
 }
 
 /** pura · "03/03/2026" → "2026-03-03" */
@@ -280,15 +384,17 @@ function lerRpOm_(m) {
   var b = blocos_(m);
   var cq = colunas_(b.cabQuadro, { rec: 'RECURSO', n: 'N', ins: 'INSCRITO', can: 'CANCELADO', pago: 'PAGO', lap: 'LIQUIDADO A PAGAR', aliq: 'A LIQUIDAR' });
   var lin = function (l) { return { nNE: num_(cel_(l, cq.n)), inscrito: num_(cel_(l, cq.ins)), cancelado: num_(cel_(l, cq.can)), pago: num_(cel_(l, cq.pago)), liqAPagar: num_(cel_(l, cq.lap)), aLiquidar: num_(cel_(l, cq.aliq)) }; };
-  var porRecurso = b.quadro.map(function (l) { var o = lin(l); o.recurso = String(cel_(l, cq.rec)).trim(); return o; });
+  var porRecurso = b.quadro.map(function (l) { var o = lin(l); o.recurso = rotuloRecurso_(cel_(l, cq.rec)); return o; });
   var total = b.total ? lin(b.total) : { nNE: 0, inscrito: 0, cancelado: 0, pago: 0, liqAPagar: 0, aLiquidar: 0 };
   var cl = colunas_(b.cabLista, { rec: 'RECURSO', pi: 'PI', ne: 'NE', ano: 'ANO', d: 'DESCRICAO', ins: 'INSCRITO', reins: 'REINSCRITO', can: 'CANCELADO', pago: 'PAGO', lap: 'LIQUIDADO A PAGAR', aliq: 'A LIQUIDAR', obs: 'OBSERV' });
   var nes = b.lista.map(function (l) {
-    return { recurso: String(cel_(l, cl.rec)).trim(), ne: String(cel_(l, cl.ne)).trim(), ano: String(cel_(l, cl.ano)).trim(), d: String(cel_(l, cl.d)).trim(),
+    return { recurso: rotuloRecurso_(cel_(l, cl.rec)), ne: String(cel_(l, cl.ne)).trim(), ano: String(cel_(l, cl.ano)).trim(), d: String(cel_(l, cl.d)).trim(),
       inscrito: r2_(num_(cel_(l, cl.ins)) + num_(cel_(l, cl.reins))), cancelado: num_(cel_(l, cl.can)), pago: num_(cel_(l, cl.pago)),
       lap: num_(cel_(l, cl.lap)), aliq: num_(cel_(l, cl.aliq)), obs: String(cel_(l, cl.obs)).trim() };
-  }).filter(function (x) { return x.aliq > 0.004 || x.lap > 0.004 || x.obs; });
-  return { porRecurso: porRecurso, total: total, nes: nes };
+  });
+  var pr = porRecurso_(nes.map(function (n) { return { recurso: n.recurso, inscrito: n.inscrito, cancelado: n.cancelado, pago: n.pago, liqAPagar: n.lap, aLiquidar: n.aliq }; }),
+    porRecurso, ['inscrito', 'cancelado', 'pago', 'liqAPagar', 'aLiquidar'], total, 'aLiquidar');
+  return { porRecurso: pr.linhas, fecha: pr.fecha, total: total, nes: nes.filter(function (x) { return x.aliq > 0.004 || x.lap > 0.004 || x.obs; }) };
 }
 
 /* ---------- Histórico de Recursos ---------- */
@@ -299,17 +405,93 @@ function lerHistoricoOm_(m) {
   if (h < 0) return { anos: [], linhas: [], total: null };
   var anos = [];
   for (var c = 1; c < m[h].length; c++) if (/^\d{4}$/.test(String(m[h][c]).trim())) anos.push({ ano: String(m[h][c]).trim(), col: c });
-  var linhas = [], total = null;
+  var linhas = [], total = null, cTotal = m[h].map(norm_).indexOf('TOTAL');
   for (var j = h + 1; j < m.length; j++) {
     var g = String(cel_(m[j], 0)).trim();
     if (!g) continue;
     var vals = anos.map(function (a) { return num_(cel_(m[j], a.col)); });
-    var soma = r2_(vals.reduce(function (s, x) { return s + x; }, 0));
+    var soma = cTotal > 0 ? num_(cel_(m[j], cTotal)) : r2_(vals.reduce(function (s, x) { return s + x; }, 0));   // total da planilha: não acumula arredondamento
     var o = { grupo: g.replace(/^GD – Gastos diversos/, 'DV – Despesas variadas'), valores: vals, total: soma, taquari: /TAQUARI|AGATA/.test(norm_(g)) };
     if (norm_(g).indexOf('TOTAL') === 0) { total = o; break; }
     if (soma > 0.004) linhas.push(o);
   }
   return { anos: anos.map(function (a) { return a.ano; }), linhas: linhas, total: total };
+}
+
+/* ---------- planos do ano: PAR, FC e Aquisições Periódicas ---------- */
+/** pura · linha do cabeçalho: a que começa com a e tem b na coluna seguinte pedida */
+function linhaCab_(m, a, col, b) {
+  for (var i = 0; i < m.length; i++) if (norm_(cel_(m[i], 0)) === a && norm_(cel_(m[i], col)).indexOf(b) === 0) return i;
+  return -1;
+}
+var ORDEM_PRIORIDADE = { URGENTE: 0, ALTA: 1, MEDIA: 2, BAIXA: 3 };
+/** pura · as primeiras prioridades ainda não adquiridas: Urgente, Alta, Média, Baixa; no empate, a ordem da planilha.
+    Não leva ao app a justificativa nem a observação. */
+function lerPar_(m) {
+  var out = { itens: [], pendentes: 0 }, h = linhaCab_(m, 'Nº', 1, 'SECAO');
+  if (h < 0) return null;
+  var c = colunas_(m[h], { sec: 'SECAO', item: 'ITEM', tipo: 'TIPO', pri: 'PRIORIDADE', qtd: 'QTD', obs: 'OBSERVACAO', total: 'VALOR TOTAL', sit: 'SITUACAO' }), L = [];
+  for (var i = h + 1; i < m.length; i++) {
+    var l = m[i], n = String(cel_(l, 0)).trim(), item = String(cel_(l, c.item)).trim(), sit = String(cel_(l, c.sit)).trim();
+    if (!/^\d+$/.test(n) || !item || /^ADQUIRIDO/.test(norm_(sit))) continue;
+    var sec = String(cel_(l, c.sec)).trim(), pri = String(cel_(l, c.pri)).trim(), o = ORDEM_PRIORIDADE[norm_(pri)];
+    L.push({ n: n, secao: sec, item: item, tipo: String(cel_(l, c.tipo)).trim(), prioridade: pri, qtd: String(cel_(l, c.qtd)).trim(), valor: num_(cel_(l, c.total)),
+      situacao: sit.replace(/^⚠\s*/, ''), falta: sit.charAt(0) === '⚠', conferir: /CONFER/.test(norm_(cel_(l, c.obs))), ordem: (o === undefined ? 4 : o) * 10000 + i });
+  }
+  L.sort(function (a, b) { return a.ordem - b.ordem; });
+  out.pendentes = L.length;
+  out.itens = L.slice(0, PAR_QUANTOS).map(function (x) { delete x.ordem; return x; });
+  return out;
+}
+
+/** pura · quadro por linha (Claro, água, luz, apoio de base, material) e NE com saldo */
+function lerFc_(m) {
+  var h = linhaCab_(m, 'LINHA', 1, 'DISPONIVEL');
+  if (h < 0) return null;
+  var out = { posicao: dataBrDe_(cel_(m[1] || [], 0), ''), anoIndicado: (String(cel_(m[h], 5)).match(/\d{4}/) || [''])[0], linhas: [], total: null, nes: [], avisos: [] }, i;
+  for (i = h + 1; i < m.length && String(cel_(m[i], 0)).trim(); i++) {
+    var o = { linha: String(m[i][0]).trim(), disponivel: num_(m[i][1]), aLiquidar: num_(m[i][2]), rp: num_(m[i][3]), total: num_(m[i][4]), indicado: num_(m[i][5]) };
+    if (norm_(o.linha) === 'TOTAL') { out.total = o; break; }
+    out.linhas.push(o);
+  }
+  var h2 = linhaCab_(m, 'LINHA', 1, 'TIPO');
+  for (i = h + 1; i < (h2 < 0 ? m.length : h2); i++) { var t = String(cel_(m[i], 0)).trim(); if (t.charAt(0) === '⚠') out.avisos.push(t.replace(/^⚠\s*/, '')); }
+  if (h2 >= 0) for (i = h2 + 1; i < m.length; i++) if (/\d{4}NE\d+/.test(cel_(m[i], 2)))
+    out.nes.push({ linha: String(m[i][0]).trim(), rp: /RESTO/.test(norm_(m[i][1])), ne: String(m[i][2]).trim(), saldo: num_(m[i][3]), emissao: dataIso_(m[i][4]), d: String(m[i][5]).trim().slice(0, 140) });
+  return out;
+}
+
+/** pura · uma linha por aquisição e o previsto em cada mês (● = contratar ou renovar, ▷ = começar o processo) */
+function lerPeriodicas_(m) {
+  var h = linhaCab_(m, 'Nº', 1, 'AQUISICAO');
+  if (h < 0) return null;
+  var c = colunas_(m[h], { item: 'AQUISICAO', sec: 'SECAO', per: 'PERIODICIDADE', valor: 'VALOR DE CADA VEZ', prox: 'PROXIMA', ini: 'COMECAR', total: 'TOTAL EM', jan: 'JAN' });
+  var out = { itens: [], meses: MESES.map(function (x) { return { mes: x, valor: 0, n: 0 }; }), total: 0 };
+  for (var i = h + 1; i < m.length; i++) {
+    var l = m[i], item = String(cel_(l, c.item)).trim();
+    if (!item) continue;
+    var v = num_(cel_(l, c.valor)), prox = dataIso_(cel_(l, c.prox)), tem = /^\d{4}-/.test(prox), meses = [];
+    for (var k = 0; k < 12 && c.jan >= 0; k++) if (String(cel_(l, c.jan + k)).trim() === '●') { meses.push(k); out.meses[k].n++; out.meses[k].valor = r2_(out.meses[k].valor + v); }
+    var sec = String(cel_(l, c.sec)).trim();
+    out.itens.push({ item: item, secao: sec, periodicidade: String(cel_(l, c.per)).trim(), valor: v, total: num_(cel_(l, c.total)),
+      proxima: tem ? prox : '', comecar: tem ? dataIso_(cel_(l, c.ini)) : '', falta: tem ? '' : prox.replace(/^⚠\s*/, '') || 'falta preencher', meses: meses });
+  }
+  out.total = r2_(out.meses.reduce(function (s, x) { return s + x.valor; }, 0));
+  return out;
+}
+
+/** pura · t = {par, fc, periodicas}: matriz da 1ª aba de cada planilha */
+function montarPlanos_(t, ano, falhas) {
+  var d = { ano: String(ano || ''), avisos: (falhas || []).slice() }, ler = { par: lerPar_, fc: lerFc_, periodicas: lerPeriodicas_ };
+  PLANOS.forEach(function (k) {
+    d[k] = t[k] ? ler[k](t[k]) : null;
+    if (t[k] && !d[k]) d.avisos.push(NOME_PLANO[k] + ': o cabeçalho da planilha mudou e o app não conseguiu ler');
+    if (t[k] && t[k].some(function (l) { return l.some(function (x) { return /^#(REF|N\/A|VALUE|VALOR|ERROR|NAME|NOME|DIV)/.test(x); }); })) d.avisos.push(NOME_PLANO[k] + ': há célula com erro de fórmula na planilha; os valores podem estar incompletos');
+  });
+  d.par = d.par || { itens: [], pendentes: 0 };
+  d.fc = d.fc || { posicao: '', anoIndicado: '', linhas: [], total: null, nes: [], avisos: [] };
+  d.periodicas = d.periodicas || { itens: [], meses: [], total: 0 };
+  return d;
 }
 
 /* ---------- alertas: linhas "⚠" das observações do SITREP Saldos ---------- */
@@ -325,6 +507,28 @@ function alertasDasCelulas_(om, celulas) {
   return out;
 }
 
+/** pura · o que o usuário precisa saber sobre as cargas do Tesouro */
+function avisosDasFontes_(d) {
+  var pos = FONTES.map(function (f) { return d.fontes[f].posicao; });
+  FONTES.forEach(function (f) {
+    var x = d.fontes[f];
+    if (!x.posicao) d.avisos.push(NOME_FONTE[f] + ' ' + d.exercicio + ': aguardando o relatório do Tesouro');
+    if (x.novas.length) x.novas.forEach(function (n) {
+      var om = OMS.filter(function (o) { return o.ug === n.ugr; })[0];
+      d.avisos.push('Célula nova no TG, ainda fora da aba de ' + (om ? om.curto : n.ugr) + ': ' + n.pi + ' · ND ' + n.nd + ' · ' + brl_(n.saldo));
+    });
+    else if (x.aviso) d.avisos.push(NOME_FONTE[f] + ': ' + x.aviso);
+  });
+  if (pos[0] && pos[1] && pos[0] !== pos[1]) d.avisos.push('Saldos (' + pos[0].slice(0, 5) + ') e Empenhos (' + pos[1].slice(0, 5) + ') estão em dias diferentes: o recebido pode contar em dobro o que foi empenhado entre as duas datas');
+}
+
+/** pura · "Tesouro 05/01" ou, com dias diferentes, "Saldos 05/01 · Empenhos 05/01 · RP 04/01" */
+function textoPosicao_(fontes) {
+  var p = FONTES.map(function (f) { return fontes[f].posicao; });
+  if (p[0] && p[0] === p[1] && p[1] === p[2]) return 'Tesouro ' + p[0];
+  return FONTES.map(function (f, i) { return (f === 'rp' ? 'RP' : NOME_FONTE[f]) + ' ' + (p[i] ? p[i].slice(0, 5) : 'aguardando'); }).join(' · ');
+}
+
 /* ---------- formatação para o SITREP de WhatsApp ---------- */
 function brl_(n) {
   var neg = n < 0, s = Math.abs(n).toFixed(2).split('.');
@@ -337,9 +541,10 @@ function dataBr_(d) { var p = function (x) { return (x < 10 ? '0' : '') + x; }; 
 function montarSitrep_(d, agora) {
   var L = [];
   L.push('*SITREP DE RECURSOS – GPNSUL E NAVIOS*');
-  L.push('_Posição ' + dataBr_(agora) + ' · Tesouro: TG de ' + (d.posicao.tg || '–') + '_');
+  L.push('_Posição ' + dataBr_(agora) + ' · ' + d.posicaoTexto + '_');
   L.push('');
-  L.push('*DISPONÍVEL POR OM – total ' + brl_(d.totais.disponivel) + ':*');
+  if (!d.fontes.saldos.posicao) L.push('*DISPONÍVEL POR OM:* aguardando o relatório do Tesouro');
+  else L.push('*DISPONÍVEL POR OM – total ' + brl_(d.totais.disponivel) + ':*');
   d.oms.forEach(function (o) {
     if (o.saldo.saldo < 0.005) return;
     var p = [];
@@ -349,11 +554,14 @@ function montarSitrep_(d, agora) {
     L.push('-> ' + o.curto + ' – ' + brl_(o.saldo.saldo) + (p.length ? ' (' + p.join(' · ') + ')' : ''));
   });
   L.push('');
-  L.push('*PROGEM 2026 – empenhado ' + brl_(d.totais.progem.pdr.empenhado + d.totais.progem.corrente.empenhado) + ':*');
-  L.push('-> PDR (docagem) – ' + brl_(d.totais.progem.pdr.empenhado) + ' (pago ' + brl_(d.totais.progem.pdr.pago) + ')');
-  L.push('-> Manutenção corrente – ' + brl_(d.totais.progem.corrente.empenhado) + ' (pago ' + brl_(d.totais.progem.corrente.pago) + ')');
+  if (!d.fontes.empenhos.posicao) L.push('*PROGEM ' + d.exercicio + ':* aguardando o relatório do Tesouro');
+  else {
+    L.push('*PROGEM ' + d.exercicio + ' – empenhado ' + brl_(d.totais.progem.pdr.empenhado + d.totais.progem.corrente.empenhado) + ':*');
+    L.push('-> PDR (docagem) – ' + brl_(d.totais.progem.pdr.empenhado) + ' (pago ' + brl_(d.totais.progem.pdr.pago) + ')');
+    L.push('-> Manutenção corrente – ' + brl_(d.totais.progem.corrente.empenhado) + ' (pago ' + brl_(d.totais.progem.corrente.pago) + ')');
+  }
   L.push('');
-  L.push('*Restos a pagar a liquidar:* ' + brl_(d.totais.rpALiquidar));
+  L.push('*Restos a pagar a liquidar:* ' + (d.fontes.rp.posicao ? brl_(d.totais.rpALiquidar) : 'aguardando o relatório do Tesouro'));
   d.oms.forEach(function (o) { if (o.rp.aLiquidar > 0.004) L.push('-> ' + o.curto + ' – ' + brl_(o.rp.aLiquidar)); });
   if (d.alertas.length) {
     L.push('');
@@ -366,20 +574,32 @@ function montarSitrep_(d, agora) {
   return L.join('\n');
 }
 
-/** pura · monta o pacote do app. t = {saldos:{aba:matriz}, empenhos:{...}, rp:{...}, historico:{...}} */
-function montarDadosApp_(t, agora) {
+/** pura · o ano mais novo com relatório; se nenhum tiver, o mais novo cadastrado */
+function exercicioPadrao_(situacao) {
+  var com = situacao.filter(function (x) { return x.temDados; });
+  return (com[0] || situacao[0]).ano;
+}
+
+/** pura · monta o pacote do app. t = {saldos:{aba:matriz}, empenhos:{...}, rp:{...}, historico:{...}} de um exercício */
+function montarDadosApp_(t, agora, exercicio, exercicios) {
   agora = agora || new Date();
-  var d = { geradoEm: agora.toISOString(), posicao: { tg: '', recebido: '', titulo: '' }, oms: [], alertas: [], rpResumo: null, fontes: {} };
+  var d = { geradoEm: agora.toISOString(), exercicio: String(exercicio), exercicios: exercicios || [{ ano: String(exercicio), temDados: true }],
+    fontes: {}, avisos: [], oms: [], alertas: [], rpResumo: null, historicoTodas: null };
+  FONTES.forEach(function (f) { d.fontes[f] = lerFonte_(t[f], exercicio); });
+  var regras = regrasDaBase_((t.empenhos || {}).BASE);
+  avisosDasFontes_(d);
   var PG = ['PROGEM – PDR (docagem)', 'PROGEM – Manutenção corrente'];
   OMS.forEach(function (om) {
     var ms = abaDaOm_(t.saldos || {}, om), me = abaDaOm_(t.empenhos || {}, om), mr = abaDaOm_(t.rp || {}, om), mh = abaDaOm_(t.historico || {}, om);
-    var s = ms ? lerSaldosOm_(ms) : { titulo: '', celulas: [], total: { saldo: 0, residual: 0, ceimrg: 0, emProcesso: 0 } };
+    var s = ms ? lerSaldosOm_(ms, regras) : { titulo: '', celulas: [], total: { saldo: 0, residual: 0, ceimrg: 0, emProcesso: 0 } };
     var e = me ? lerEmpenhosOm_(me) : { porRecurso: [], total: { empenhado: 0, liqAPagar: 0, pago: 0, aLiquidar: 0, nNE: 0 }, nes: [] };
     var r = mr ? lerRpOm_(mr) : { porRecurso: [], total: { nNE: 0, inscrito: 0, cancelado: 0, pago: 0, liqAPagar: 0, aLiquidar: 0 }, nes: [] };
     var h = mh ? lerHistoricoOm_(mh) : { anos: [], linhas: [], total: null };
-    if (om.id === 'gpnsul') { var p = posicaoTG_(s.titulo); d.posicao = { tg: p.tg, recebido: p.recebido, titulo: s.titulo }; d.fontes.empenhos = e.fonte || ''; }
+    [['saldos', ms], ['empenhos', me], ['rp', mr]].forEach(function (x) { if (!x[1]) d.avisos.push(NOME_FONTE[x[0]] + ': aba de ' + om.curto + ' não encontrada'); });
+    if (e.fecha === false) d.avisos.push('Empenhos: a lista de NE de ' + om.curto + ' não soma o TOTAL da aba');
+    if (r.fecha === false) d.avisos.push('Restos a Pagar: a lista de NE de ' + om.curto + ' não soma o TOTAL da aba');
 
-    // Recebido em 2026 por recurso = empenhado no ano + saldo disponível (decisão de 19/12/2026)
+    // Recebido no exercício por recurso = empenhado no ano + saldo disponível (decisão de 19/12/2026)
     var rec = {};
     var add = function (k, campo, v) { if (!rec[k]) rec[k] = { recurso: k, empenhado: 0, saldo: 0 }; rec[k][campo] = r2_(rec[k][campo] + v); };
     e.porRecurso.forEach(function (x) { add(x.recurso, 'empenhado', x.empenhado); });
@@ -414,15 +634,17 @@ function montarDadosApp_(t, agora) {
     d.alertas = d.alertas.concat(alertasDasCelulas_(om, s.celulas));
   });
 
-  // RESUMO do RP (matriz recurso × OM), como está na planilha
-  var rr = (t.rp || {}).RESUMO;
-  if (rr) {
-    // a 1ª coluna do quadro do RESUMO se chama "A LIQUIDAR POR RECURSO": trata como "RECURSO"
-    var b = blocos_(rr.map(function (l) { return /^A LIQUIDAR POR RECURSO/.test(norm_(l[0])) ? ['RECURSO'].concat(l.slice(1)) : l; }));
-    var nomes = (b.cabQuadro || []).slice(1);
-    d.rpResumo = { colunas: nomes.filter(String), linhas: b.quadro.map(function (l) { return { recurso: String(l[0]).trim(), sigla: siglaRecurso_(l[0]), valores: l.slice(1, nomes.length + 1).map(num_) }; }),
-      total: b.total ? b.total.slice(1, nomes.length + 1).map(num_) : [] };
-  }
+  // RP a liquidar: matriz recurso × OM, somada das abas de OM
+  var recs = [];
+  d.oms.forEach(function (o) { o.rp.porRecurso.forEach(function (x) { if (recs.indexOf(x.recurso) < 0) recs.push(x.recurso); }); });
+  var comTotal = function (v) { return v.concat([r2_(v.reduce(function (a, b) { return a + b; }, 0))]); };
+  d.rpResumo = { colunas: d.oms.map(function (o) { return o.curto; }).concat(['TOTAL']),
+    linhas: recs.map(function (rec) {
+      return { recurso: rec, sigla: siglaRecurso_(rec), valores: comTotal(d.oms.map(function (o) { return o.rp.porRecurso.reduce(function (a, x) { return x.recurso === rec ? r2_(a + x.aLiquidar) : a; }, 0); })) };
+    }).sort(function (a, b) { return b.valores[b.valores.length - 1] - a.valores[a.valores.length - 1]; }) };
+  var hc = (t.historico || {}).CONSOLIDADO;
+  if (hc) d.historicoTodas = lerHistoricoOm_(hc);
+  d.fontes.historico = { posicao: dataBrDe_(cel_((hc || [])[1] || [], 0), '') };
 
   var soma = function (f) { return r2_(d.oms.reduce(function (a, o) { return a + f(o); }, 0)); };
   d.totais = {
@@ -437,6 +659,7 @@ function montarDadosApp_(t, agora) {
       corrente: { empenhado: soma(function (o) { return o.progem.corrente.empenhado; }), pago: soma(function (o) { return o.progem.corrente.pago; }), liqAPagar: soma(function (o) { return o.progem.corrente.liqAPagar; }), aLiquidar: soma(function (o) { return o.progem.corrente.aLiquidar; }) }
     }
   };
+  d.posicaoTexto = textoPosicao_(d.fontes);
   d.sitrep = montarSitrep_(d, agora);
   return d;
 }
