@@ -15,7 +15,7 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } },
   del(k) { try { localStorage.removeItem(k); } catch (e) { } }
 };
-const VERSAO_DADOS = 3;
+const VERSAO_DADOS = 4;
 let D = null, carregando = false, anoSel = '';   // anoSel vazio = o ano mais novo com relatório
 try { D = JSON.parse(ls.get('sitrep-dados') || 'null'); if (D && (!D.oms || D.versao !== VERSAO_DADOS)) D = null; } catch (e) { D = null; }
 
@@ -210,6 +210,52 @@ function desenharRp() {
 }
 document.addEventListener('click', e => { const a = e.target.closest('[data-rom]'); if (a) { rOm = a.dataset.rom; desenharRp(); } });
 
+/* ---------- Planos do ano: PAR (10 prioridades), FC e Aquisições Periódicas ---------- */
+let plano = 'par';
+const kpi = (k, v, s) => `<div class="kpi"><div class="k">${esc(k)}</div><div class="v n">${v}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div>`;
+const dataLonga = iso => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+const FC_SIGLA = { 'Conta da Claro': 'CLARO', 'Conta de água': 'ÁGUA', 'Conta de luz': 'LUZ', 'Apoio de base': 'APOIO', 'Material de funcionamento': 'MAT.' };
+function telaPar(p) {
+  const L = p.itens;
+  return {
+    topo: '', t: 'Prioridades do PAR', n: L.length + ' de ' + p.pendentes + ' pendentes · ' + brl(L.reduce((a, x) => a + x.valor, 0)),
+    lista: L.map((x, i) => `<div class="li cel"><span class="code">${i + 1}º</span><div class="l"><div class="t">${esc(x.item)}</div><div class="s">${esc(['PAR nº ' + x.n, x.secao, x.tipo, x.qtd && 'qtd. ' + x.qtd].filter(Boolean).join(' · '))}</div><div class="s">${esc(x.situacao)}${x.conferir ? ' · a planilha pede para conferir este item' : ''}</div></div><div class="r">${x.valor ? `<b class="n">${brl(x.valor)}</b>` : '<span class="s">sem valor</span>'}<span class="tag ${x.prioridade === 'Urgente' ? 'bad' : x.prioridade === 'Alta' ? 'alta' : 'info'}">${esc(x.prioridade || 'sem prioridade')}</span></div></div>`).join('') || '<div class="empty"><b>Nada pendente no PAR</b>Todos os itens constam como adquiridos.</div>',
+    nota: 'Itens ainda não adquiridos, de Urgente a Baixa. Na mesma prioridade, vale a ordem da planilha. O valor é a estimativa do PAR.'
+  };
+}
+function telaFc(f) {
+  const T = f.total || { disponivel: 0, aLiquidar: 0, rp: 0, indicado: 0 };
+  return {
+    topo: f.linhas.length ? `<div class="kpis k4">${kpi('Disponível', brl(T.disponivel))}${kpi('A liquidar', brl(T.aLiquidar), 'empenhos do ano')}${kpi('Restos a pagar', brl(T.rp))}${kpi('Por ALTCRED', brl(T.indicado), 'indicado em ' + f.anoIndicado)}</div>`
+      + f.avisos.map(a => `<div class="li"><div class="obs" style="margin:0">${obsHtml('⚠ ' + a)}</div></div>`).join('')
+      + f.linhas.map(l => { const p = [['disponível', l.disponivel], ['a liquidar', l.aLiquidar], ['RP', l.rp], ['por ALTCRED', l.indicado]].filter(x => Math.abs(x[1]) > 0.004);
+        return `<div class="li grp"><span class="code">${esc(FC_SIGLA[l.linha] || l.linha.slice(0, 5).toUpperCase())}</span><div class="l"><div class="t">${esc(l.linha)}</div><div class="s n">${p.map(x => x[0] + ' ' + brl(x[1])).join(' · ') || 'sem movimento'}</div></div></div>`; }).join('') : '',
+    t: 'NE com saldo', n: f.nes.length + ' NE · ' + brl(f.nes.reduce((a, n) => a + n.saldo, 0)),
+    lista: f.nes.map(n => `<div class="li"><span class="code">${esc(FC_SIGLA[n.linha] || n.linha.slice(0, 5).toUpperCase())}</span><div class="l"><div class="t" style="font-size:13.5px">${esc(corta(n.d, 60))}</div><div class="s ne">${esc(n.ne)}${n.rp ? ' · resto a pagar' : ' · ' + dataBr(n.emissao)}</div></div><div class="r"><span class="n">${brl(n.saldo)}</span></div></div>`).join('') || '<div class="empty">Nenhuma NE de funcionamento com saldo.</div>',
+    nota: (f.posicao ? 'Posição de ' + esc(f.posicao) + '. ' : '') + 'Água, luz e apoio de base não geram NE: saem por ALTCRED.'
+  };
+}
+function telaPeriodicas(p) {
+  const hoje = String(D.geradoEm).slice(0, 10), agora = x => x.comecar && x.comecar <= hoje;
+  const L = p.itens.slice().sort((a, b) => (a.comecar || '9') < (b.comecar || '9') ? -1 : (a.comecar || '9') > (b.comecar || '9') ? 1 : 0), n = L.filter(agora).length;
+  return {
+    topo: p.meses.length ? `<div class="kpis mes">${p.meses.map(m => `<div class="kpi${m.n ? '' : ' zero'}"><div class="k">${m.mes}</div><div class="v n">${m.n ? brlK(m.valor) : '–'}</div><div class="s">${m.n ? m.n + (m.n > 1 ? ' compras' : ' compra') : ''}</div></div>`).join('')}</div><div class="d1"><b>Previsto em ${esc(D.planos.ano)}: ${brl(p.total)}</b>, pelo mês de contratar ou renovar.</div>` : '',
+    t: 'Aquisições periódicas', n: n ? n + ' para começar agora' : L.length + ' aquisições',
+    lista: L.map(x => `<div class="li cel"><div class="l"><div class="t">${esc(x.item)}</div><div class="s">${esc([x.secao, x.periodicidade].filter(Boolean).join(' · '))}${x.proxima ? ' · próxima ' + dataLonga(x.proxima) : ''}</div>${x.comecar ? `<div class="s">começar o processo até ${dataLonga(x.comecar)}</div>` : ''}</div><div class="r">${x.valor ? `<span class="n">${brl(x.valor)}</span>` : ''}${agora(x) ? '<span class="tag bad">começar agora</span>' : x.falta ? `<span class="tag alta">${esc(x.falta)}</span>` : ''}</div></div>`).join('') || '<div class="empty">Nenhuma aquisição lançada na planilha.</div>',
+    nota: '"Começar agora" = a data de início do processo já passou. O valor é o de cada vez.'
+  };
+}
+function desenharPlanos() {
+  const P = D.planos;
+  $('plSeg').innerHTML = P ? seg('plano', [['par', 'PAR'], ['fc', 'FC'], ['periodicas', 'Periódicas']], plano) : '';
+  $('plAvisos').innerHTML = P ? P.avisos.map(a => `<div class="li"><div class="obs" style="margin:0">${obsHtml('⚠ ' + a)}</div></div>`).join('') : '';
+  const x = !P ? { topo: '', t: 'Planos do ano', n: '', lista: '<div class="empty"><b>Planilhas ainda não cadastradas</b>Falta o bloco "planos" em Planilhas.gs.</div>', nota: '' }
+    : plano === 'fc' ? telaFc(P.fc) : plano === 'periodicas' ? telaPeriodicas(P.periodicas) : telaPar(P.par);
+  $('plTopo').innerHTML = x.topo; $('plT').textContent = x.t; $('plN').textContent = x.n; $('plLista').innerHTML = x.lista;
+  $('plNota').innerHTML = x.nota; $('plNota').hidden = !x.nota;
+}
+document.addEventListener('click', e => { const a = e.target.closest('[data-plano]'); if (a) { plano = a.dataset.plano; desenharPlanos(); } });
+
 /* ---------- Histórico ---------- */
 let hOm = 'todas', hAno = 'total';
 function desenharHist() {
@@ -244,7 +290,7 @@ $('copy').addEventListener('click', e => {
 
 function desenhar() {
   if (!D) return;
-  desenharResumo(); desenharOms(); desenharProgem(); desenharRp(); desenharHist();
+  desenharResumo(); desenharOms(); desenharProgem(); desenharRp(); desenharPlanos(); desenharHist();
   $('txt').textContent = D.sitrep || ''; $('sitPos').textContent = D.posicaoTexto;
   $('pill').innerHTML = '<i></i>' + esc(ano()) + ' · ' + esc(posDe('saldos'));
   $('upd').textContent = 'Dados de ' + new Date(D.geradoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' · ' + D.posicaoTexto;
@@ -256,6 +302,7 @@ const HEAD = {
   recursos: () => `<div class="view-title">Recursos por OM</div><div class="view-sub">Exercício de ${esc(ano())} · ${esc(posDe('saldos'))} · toque numa OM</div>`,
   progem: () => `<div class="view-title">PROGEM ${esc(ano())}</div><div class="view-sub">PDR (docagem) e manutenção corrente · empenhado ${D ? brl(D.totais.progem.pdr.empenhado + D.totais.progem.corrente.empenhado) : ''}</div>`,
   rp: () => `<div class="view-title">Restos a pagar</div><div class="view-sub">NE de anos anteriores a ${esc(ano())} · ${esc(posDe('rp'))}</div>`,
+  planos: () => `<div class="view-title">Planos ${esc(D && D.planos ? D.planos.ano : '')}</div><div class="view-sub">10 prioridades do PAR, funcionamento e aquisições periódicas</div>`,
   historico: () => `<div class="view-title">Histórico de recursos</div><div class="view-sub">Empenhado por grupo e ano</div>`,
   sitrep: () => `<div class="view-title">SITREP ${esc(ano())}</div><div class="view-sub">${D ? esc(D.posicaoTexto) : ''}</div>`
 };
@@ -295,7 +342,7 @@ function route(manter) {
     om = id ? desenharOm(id) : null;
     $('omList').hidden = !!om; $('omDetail').hidden = !om;
   }
-  $('hd').innerHTML = cabecalho(v, om) + (v === 'historico' ? '' : seletorAno());
+  $('hd').innerHTML = cabecalho(v, om) + (v === 'historico' || v === 'planos' ? '' : seletorAno());
   $('vazio').hidden = !!D; views.forEach(x => { if (!D) x.hidden = true; });
   tabsNav.forEach(t => t.dataset.tab === v ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current'));
   if (!manter) scrollTo(0, 0);

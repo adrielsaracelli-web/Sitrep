@@ -1,6 +1,6 @@
 /* Guarda a "casca" do app no aparelho: abre na hora e sem sinal (os dados vêm da última cópia salva).
    Os dados da planilha NUNCA passam por aqui: o pedido ao script do Google vai direto à rede. */
-const VERSAO = 'sitrep-v3';
+const VERSAO = 'sitrep-v4';
 const CASCA = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'acanto.webp', 'icones/icone-192.webp', 'icones/apple-touch-icon.png', 'icones/icone-512.webp'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSAO).then(c => c.addAll(CASCA)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSAO).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

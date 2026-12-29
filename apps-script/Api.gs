@@ -4,7 +4,8 @@
  * O app (site no GitHub Pages) pede os dados a este script e recebe um JSON.
  * O script só LÊ as planilhas que a Logística já mantém; nada é gravado nelas:
  *   por exercício (2027 vivas, 2026 para consulta): SITREP Saldos · Empenhos · Restos a Pagar;
- *   para todos os anos: Histórico de Recursos.
+ *   para todos os anos: Histórico de Recursos;
+ *   planos do ano: PAR (só as 10 primeiras prioridades), Funcionamento (FC) e Aquisições Periódicas.
  * Os endereços ficam em Planilhas.gs, que não vai para o GitHub (o repositório é público).
  *
  * Qual ano aparece: o mais novo que já tiver relatório do Tesouro. Até a 1ª carga de 2027 o app
@@ -20,7 +21,7 @@
  *     Copiar o URL que termina em /exec e colar no arquivo docs/config.js do app.
  *  5. Para mudar o código depois: alterar CODIGO_INICIAL e rodar definirCodigoDoApp de novo
  *     (todos os aparelhos pedem o código novo na próxima abertura).
- *  6. Exercício novo: acrescentar o ano em Planilhas.gs e publicar nova versão da implantação.
+ *  6. Exercício novo: acrescentar o ano em Planilhas.gs, trocar o bloco "planos" e publicar nova versão da implantação.
  *
  * Segurança: sem o código certo o script devolve só {ok:false}. Depois de 20 erros em
  * 10 minutos ele fica 10 minutos sem responder a ninguém (freio contra tentativa e erro).
@@ -29,11 +30,14 @@
  */
 
 var CODIGO_INICIAL = 'TROCAR-ANTES-DE-RODAR';
-var API_VERSAO = 3;
+var API_VERSAO = 4;
 var API_CACHE_SEG = 60;
 
 var FONTES = ['saldos', 'empenhos', 'rp'];
 var NOME_FONTE = { saldos: 'Saldos', empenhos: 'Empenhos', rp: 'Restos a Pagar' };
+var PLANOS = ['par', 'fc', 'periodicas'];
+var NOME_PLANO = { par: 'PAR', fc: 'Funcionamento (FC)', periodicas: 'Aquisições Periódicas' };
+var PAR_QUANTOS = 10;
 
 /* Ordem fixa das OM (a mesma dos SITREPs). "abas" = nomes possíveis da aba em cada planilha. */
 var OMS = [
@@ -60,6 +64,7 @@ function testarLeitura() {
   d.oms.forEach(function (o) {
     Logger.log(o.curto + ': disponível ' + o.saldo.saldo + ' · empenhado ' + o.empenhado.empenhado + ' · RP a liquidar ' + o.rp.aLiquidar);
   });
+  if (d.planos) Logger.log('Planos ' + d.planos.ano + ': ' + d.planos.par.itens.length + ' prioridades do PAR · FC ' + d.planos.fc.linhas.length + ' linhas · ' + d.planos.periodicas.itens.length + ' aquisições periódicas ' + d.planos.avisos.join(' | '));
   Logger.log('Alertas: ' + d.alertas.length + ' · avisos: ' + d.avisos.length + ' · tamanho do JSON: ' + JSON.stringify(d).length + ' caracteres');
   Logger.log(d.sitrep);
 }
@@ -126,7 +131,22 @@ function lerDados_(ano) {
   var t = {};
   FONTES.forEach(function (f) { t[f] = lerAbas_(abertas[escolhido][f]); });
   t.historico = lerAbas_(SpreadsheetApp.openById(PLANILHAS.historico));
-  return montarDadosApp_(t, new Date(), escolhido, situacao);
+  var d = montarDadosApp_(t, new Date(), escolhido, situacao);
+  d.planos = lerPlanos_();
+  return d;
+}
+/** PAR, FC e Aquisições Periódicas: não dependem do exercício escolhido. Uma planilha com problema vira aviso e não derruba o app. */
+function lerPlanos_() {
+  var P = PLANILHAS.planos;
+  if (!P) return null;
+  var t = {}, falhas = [];
+  PLANOS.forEach(function (k) {
+    try {
+      var sh = SpreadsheetApp.openById(P[k]).getSheets()[0];   // a 1ª aba é a que vale nas três
+      t[k] = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), { par: 13, fc: 6, periodicas: 24 }[k])).getDisplayValues();
+    } catch (err) { falhas.push(NOME_PLANO[k] + ': não consegui abrir a planilha'); }
+  });
+  return montarPlanos_(t, P.ano, falhas);
 }
 function abrirExercicio_(ano) {
   var o = {};
@@ -396,6 +416,87 @@ function lerHistoricoOm_(m) {
     if (soma > 0.004) linhas.push(o);
   }
   return { anos: anos.map(function (a) { return a.ano; }), linhas: linhas, total: total };
+}
+
+/* ---------- planos do ano: PAR, FC e Aquisições Periódicas ---------- */
+/** pura · linha do cabeçalho: a que começa com a e tem b na coluna seguinte pedida */
+function linhaCab_(m, a, col, b) {
+  for (var i = 0; i < m.length; i++) if (norm_(cel_(m[i], 0)) === a && norm_(cel_(m[i], col)).indexOf(b) === 0) return i;
+  return -1;
+}
+/* Itens que descrevem a segurança física da OM: o app mostra só "Item de segurança"; a descrição não sai da planilha. */
+var RE_SEGURANCA = /\b(PAIOL|PAIOIS|VULNERAVE(L|IS)|ARMAMENTOS?|PISTOLAS?|FUZI(L|S)|COLDRES?|MUNICAO|MUNICOES|GRADES?|GRADEAMENTO|CFTV|CAMERAS?|COFRES?|PORTA ABERTA|CERCAS?)\b/;
+function reservado_(item, secao) { return RE_SEGURANCA.test(norm_(item)) || /^SEGURANCA/.test(norm_(secao)); }
+function nomeNoApp_(item, secao) { return reservado_(item, secao) ? 'Item de segurança (ver na planilha)' : item; }
+
+var ORDEM_PRIORIDADE = { URGENTE: 0, ALTA: 1, MEDIA: 2, BAIXA: 3 };
+/** pura · as primeiras prioridades ainda não adquiridas: Urgente, Alta, Média, Baixa; no empate, a ordem da planilha.
+    Não leva ao app a justificativa nem a observação. */
+function lerPar_(m) {
+  var out = { itens: [], pendentes: 0 }, h = linhaCab_(m, 'Nº', 1, 'SECAO');
+  if (h < 0) return null;
+  var c = colunas_(m[h], { sec: 'SECAO', item: 'ITEM', tipo: 'TIPO', pri: 'PRIORIDADE', qtd: 'QTD', obs: 'OBSERVACAO', total: 'VALOR TOTAL', sit: 'SITUACAO' }), L = [];
+  for (var i = h + 1; i < m.length; i++) {
+    var l = m[i], n = String(cel_(l, 0)).trim(), item = String(cel_(l, c.item)).trim(), sit = String(cel_(l, c.sit)).trim();
+    if (!/^\d+$/.test(n) || !item || /^ADQUIRIDO/.test(norm_(sit))) continue;
+    var sec = String(cel_(l, c.sec)).trim(), pri = String(cel_(l, c.pri)).trim(), o = ORDEM_PRIORIDADE[norm_(pri)];
+    L.push({ n: n, secao: sec, item: nomeNoApp_(item, sec), tipo: String(cel_(l, c.tipo)).trim(), prioridade: pri, qtd: String(cel_(l, c.qtd)).trim(), valor: num_(cel_(l, c.total)),
+      situacao: sit.replace(/^⚠\s*/, ''), falta: sit.charAt(0) === '⚠', conferir: /CONFER/.test(norm_(cel_(l, c.obs))), ordem: (o === undefined ? 4 : o) * 10000 + i });
+  }
+  L.sort(function (a, b) { return a.ordem - b.ordem; });
+  out.pendentes = L.length;
+  out.itens = L.slice(0, PAR_QUANTOS).map(function (x) { delete x.ordem; return x; });
+  return out;
+}
+
+/** pura · quadro por linha (Claro, água, luz, apoio de base, material) e NE com saldo */
+function lerFc_(m) {
+  var h = linhaCab_(m, 'LINHA', 1, 'DISPONIVEL');
+  if (h < 0) return null;
+  var out = { posicao: dataBrDe_(cel_(m[1] || [], 0), ''), anoIndicado: (String(cel_(m[h], 5)).match(/\d{4}/) || [''])[0], linhas: [], total: null, nes: [], avisos: [] }, i;
+  for (i = h + 1; i < m.length && String(cel_(m[i], 0)).trim(); i++) {
+    var o = { linha: String(m[i][0]).trim(), disponivel: num_(m[i][1]), aLiquidar: num_(m[i][2]), rp: num_(m[i][3]), total: num_(m[i][4]), indicado: num_(m[i][5]) };
+    if (norm_(o.linha) === 'TOTAL') { out.total = o; break; }
+    out.linhas.push(o);
+  }
+  var h2 = linhaCab_(m, 'LINHA', 1, 'TIPO');
+  for (i = h + 1; i < (h2 < 0 ? m.length : h2); i++) { var t = String(cel_(m[i], 0)).trim(); if (t.charAt(0) === '⚠') out.avisos.push(t.replace(/^⚠\s*/, '')); }
+  if (h2 >= 0) for (i = h2 + 1; i < m.length; i++) if (/\d{4}NE\d+/.test(cel_(m[i], 2)))
+    out.nes.push({ linha: String(m[i][0]).trim(), rp: /RESTO/.test(norm_(m[i][1])), ne: String(m[i][2]).trim(), saldo: num_(m[i][3]), emissao: dataIso_(m[i][4]), d: String(m[i][5]).trim().slice(0, 140) });
+  return out;
+}
+
+/** pura · uma linha por aquisição e o previsto em cada mês (● = contratar ou renovar, ▷ = começar o processo) */
+function lerPeriodicas_(m) {
+  var h = linhaCab_(m, 'Nº', 1, 'AQUISICAO');
+  if (h < 0) return null;
+  var c = colunas_(m[h], { item: 'AQUISICAO', sec: 'SECAO', per: 'PERIODICIDADE', valor: 'VALOR DE CADA VEZ', prox: 'PROXIMA', ini: 'COMECAR', total: 'TOTAL EM', jan: 'JAN' });
+  var out = { itens: [], meses: MESES.map(function (x) { return { mes: x, valor: 0, n: 0 }; }), total: 0 };
+  for (var i = h + 1; i < m.length; i++) {
+    var l = m[i], item = String(cel_(l, c.item)).trim();
+    if (!item) continue;
+    var v = num_(cel_(l, c.valor)), prox = dataIso_(cel_(l, c.prox)), tem = /^\d{4}-/.test(prox), meses = [];
+    for (var k = 0; k < 12 && c.jan >= 0; k++) if (String(cel_(l, c.jan + k)).trim() === '●') { meses.push(k); out.meses[k].n++; out.meses[k].valor = r2_(out.meses[k].valor + v); }
+    var sec = String(cel_(l, c.sec)).trim();
+    out.itens.push({ item: nomeNoApp_(item, sec), secao: sec, periodicidade: String(cel_(l, c.per)).trim(), valor: v, total: num_(cel_(l, c.total)),
+      proxima: tem ? prox : '', comecar: tem ? dataIso_(cel_(l, c.ini)) : '', falta: tem ? '' : prox.replace(/^⚠\s*/, '') || 'falta preencher', meses: meses });
+  }
+  out.total = r2_(out.meses.reduce(function (s, x) { return s + x.valor; }, 0));
+  return out;
+}
+
+/** pura · t = {par, fc, periodicas}: matriz da 1ª aba de cada planilha */
+function montarPlanos_(t, ano, falhas) {
+  var d = { ano: String(ano || ''), avisos: (falhas || []).slice() }, ler = { par: lerPar_, fc: lerFc_, periodicas: lerPeriodicas_ };
+  PLANOS.forEach(function (k) {
+    d[k] = t[k] ? ler[k](t[k]) : null;
+    if (t[k] && !d[k]) d.avisos.push(NOME_PLANO[k] + ': o cabeçalho da planilha mudou e o app não conseguiu ler');
+    if (t[k] && t[k].some(function (l) { return l.some(function (x) { return /^#(REF|N\/A|VALUE|VALOR|ERROR|NAME|NOME|DIV)/.test(x); }); })) d.avisos.push(NOME_PLANO[k] + ': há célula com erro de fórmula na planilha; os valores podem estar incompletos');
+  });
+  d.par = d.par || { itens: [], pendentes: 0 };
+  d.fc = d.fc || { posicao: '', anoIndicado: '', linhas: [], total: null, nes: [], avisos: [] };
+  d.periodicas = d.periodicas || { itens: [], meses: [], total: 0 };
+  return d;
 }
 
 /* ---------- alertas: linhas "⚠" das observações do SITREP Saldos ---------- */

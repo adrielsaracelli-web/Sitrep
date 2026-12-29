@@ -63,4 +63,32 @@ ok('pedido: código, ano e cache por ano', () => {
   const c = api.tratarPedido_({ acao: 'dados', k: 'codigo-de-teste', ano: '2026' }); assert(c.doCache && c.exercicio === '2026');
   assert.equal(api.tratarPedido_({ acao: 'dados', k: 'codigo-de-teste', ano: '1999' }).exercicio, '2027');
 });
+ok('PAR: só as 10 primeiras pendentes, por prioridade e ordem da planilha', () => {
+  const m = carregar.ler('2027-planos/par')['PAR 2027'], p = vazia.lerDados_('').planos.par, t = m.find(l => l[14] === 'TOTAL');
+  const linhas = ['Urgente', 'Alta', 'Média', 'Baixa'].flatMap(q => m.filter(l => /^\d+$/.test(l[0]) && l[4] === q && !/^adquirido/.test(l[11]))).slice(0, 10);
+  assert.deepEqual(p.itens.map(x => x.n), linhas.map(l => l[0])); p.itens.forEach((x, i) => perto(x.valor, vazia.num_(linhas[i][10])));
+  assert.equal(p.itens.length, 10); assert.equal(p.pendentes, Number(t[15]) + Number(t[17]));
+  // só estes campos vão ao app: a justificativa e a observação ficam na planilha
+  p.itens.forEach(x => assert.deepEqual(Object.keys(x), ['n', 'secao', 'item', 'tipo', 'prioridade', 'qtd', 'valor', 'situacao', 'falta', 'conferir']));
+});
+ok('PAR e periódicas: item de segurança física sai sem descrição', () => {
+  ['Grade no paiol', 'Munição de treino', 'Coldre', 'Câmera de CFTV', 'Cofre'].forEach(x => assert(/^Item de seg/.test(vazia.nomeNoApp_(x, 'CGS')), x));
+  assert(/^Item de seg/.test(vazia.nomeNoApp_('Qualquer coisa', 'Segurança Orgânica')));
+  ['Rádio para comunicação', 'Upgrade de computador', 'Balsa salva-vidas', 'Seguro de viatura'].forEach(x => assert.equal(vazia.nomeNoApp_(x, 'CGS'), x));
+});
+ok('FC: linhas e NE somam o TOTAL da planilha', () => {
+  const f = vazia.lerDados_('').planos.fc, s = c => f.linhas.reduce((a, l) => a + l[c], 0);
+  assert.equal(f.linhas.length, 5); ['disponivel', 'aLiquidar', 'rp', 'total', 'indicado'].forEach(c => perto(s(c), f.total[c], c));
+  perto(f.nes.reduce((a, n) => a + n.saldo, 0), f.total.total); assert.equal(f.posicao, '26/12/2026'); assert.equal(f.anoIndicado, '2026'); assert.equal(f.avisos.length, 1);
+});
+ok('Periódicas: total e meses iguais aos da planilha', () => {
+  const m = carregar.ler('2027-planos/periodicas')['PERIÓDICAS 2027'], p = vazia.lerDados_('').planos.periodicas;
+  assert.equal(p.itens.length, 17); perto(p.total, vazia.num_(m[2][11])); p.meses.forEach((x, i) => perto(x.valor, vazia.num_(m[2][12 + i]), x.mes));
+  assert.equal(p.itens[1].comecar, '2026-11-02'); assert.equal(p.itens[8].falta, 'falta a periodicidade');
+});
+ok('planos: sem cadastro, planilha vazia, cabeçalho mudado e #REF! não derrubam o app', () => {
+  assert.equal(carregar({ '2026': '2026' }, { planos: null }).lerDados_('').planos, null);
+  const p = vazia.montarPlanos_({ par: [['x']], fc: [['LINHA', 'DISPONÍVEL'], ['Conta de luz', '#REF!', '', '', '', '']], periodicas: [['Nº', 'AQUISIÇÃO']] }, '2027', []);
+  assert.equal(p.par.itens.length, 0); assert.equal(p.periodicas.itens.length, 0); assert(/cabeçalho/.test(p.avisos.join()) && /erro de fórmula/.test(p.avisos.join()));
+});
 console.log(n + ' testes passaram');

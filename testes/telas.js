@@ -5,7 +5,7 @@ const SITE = path.join(__dirname, '..', 'docs'), SAIDA = path.join(__dirname, 's
 const dados = fs.readFileSync(path.join(SAIDA, 'dados.json'), 'utf8');
 const TIPO = { '.html': 'text/html', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const INIT = "localStorage.setItem('sitrep-k','teste');window.SITREP_FAKE=async(a,p)=>a==='entrar'?{ok:true}:(d=>d.anos[p.ano]||d.auto)(JSON.parse(" + JSON.stringify(dados) + "));";
-const telas = ['resumo', 'recursos', 'om-gpnsul', 'om-babitonga', 'progem', 'rp', 'historico', 'sitrep'], erros = [];
+const telas = ['resumo', 'recursos', 'om-gpnsul', 'om-babitonga', 'progem', 'rp', 'planos', 'planos-fc', 'planos-periodicas', 'historico', 'sitrep'], erros = [];
 const srv = http.createServer((q, r) => {
   const f = path.join(SITE, path.normalize(new URL(q.url, 'http://x').pathname));
   if (!f.startsWith(SITE) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
@@ -25,7 +25,8 @@ const medir = () => {
     const pg = await ctx.newPage(), abrir = async t => { await pg.goto(URL0 + t); await pg.reload(); await pg.waitForTimeout(250); };
     pg.on('pageerror', e => erros.push(String(e))); pg.on('console', m => { if (m.type() === 'error' && !m.text().includes('ERR_FAILED')) erros.push(m.text()); });
     for (const t of telas) {
-      await abrir(t);
+      await abrir(t.replace(/^planos-.*/, 'planos'));
+      if (t.startsWith('planos-')) { await pg.click(`[data-plano="${t.slice(7)}"]`); await pg.waitForTimeout(100); }
       if (t === 'om-gpnsul') { await pg.click('[data-aba="cel"]'); await pg.waitForTimeout(100); }
       const largo = await pg.evaluate(medir); if (largo) erros.push(`${width}px ${tema} #${t}: passa da tela (${largo})`);
       if (/undefined|NaN|\[object/.test(await pg.innerText('body'))) erros.push(`${width}px #${t}: texto quebrado`);

@@ -7,6 +7,7 @@ planilhas que a Logística já mantém:
 - **Recursos:** saldo por OM, por recurso e por célula de crédito (SITREP Saldos);
 - **PROGEM:** tudo o que foi empenhado no ano, em duas categorias, PDR (P.3DR) e manutenção corrente;
 - **RP:** restos a pagar a liquidar por recurso e por OM, com as observações;
+- **Planos:** as 10 primeiras prioridades do PAR ainda não adquiridas, o quadro de funcionamento (FC) e o calendário das aquisições periódicas;
 - **Histórico:** empenhado por ano e por grupo de recurso, de todas as OM ou de uma, com as operações à parte;
 - **SITREP:** texto pronto para o WhatsApp, com botão copiar.
 
@@ -15,6 +16,7 @@ planilhas que a Logística já mantém:
 ```
 docs/  (GitHub Pages)  ──POST {acao, código, ano}──▶  apps-script/Api.gs (App da Web)
                                                         ├─ por ano: SITREP Saldos · Empenhos · Restos a Pagar
+                                                        ├─ planos do ano: PAR · FC · Aquisições Periódicas
                                                         └─ todos os anos: Histórico de Recursos
 ```
 
@@ -28,6 +30,10 @@ Cada planilha tem a sua posição; quando os dias diferem, falta relatório ou o
 **Recursos.** O nome do recurso vem da lista de NE e da tabela de regras de PI da aba BASE de Empenhos.
 PI novo cadastrado na BASE passa a valer no app sem mexer no script.
 
+**Planos.** Não dependem do exercício escolhido. O PAR vai de Urgente a Baixa e, no empate, segue a ordem da planilha;
+itens de segurança física (paiol, grades, armamento, CFTV) aparecem só como "Item de segurança", e a justificativa e a
+observação não saem da planilha. Planilha fora do ar ou com erro de fórmula vira aviso e não derruba o app.
+
 **Endereços das planilhas.** Ficam em `apps-script/Planilhas.gs`, que não entra neste repositório público
 (modelo: `Planilhas.exemplo.gs`).
 
@@ -39,11 +45,11 @@ PI novo cadastrado na BASE passa a valer no app sem mexer no script.
 3. **Site:** Settings › Pages › Deploy from a branch › `main` / `/docs`.
 4. No celular: abrir o endereço do Pages › menu › "Adicionar à tela inicial".
 
-**Exercício novo:** acrescentar o ano em `Planilhas.gs` e publicar nova versão da implantação.
+**Exercício novo:** acrescentar o ano em `Planilhas.gs`, trocar o bloco `planos` e publicar nova versão da implantação.
 
 ## Testes
 
-As cópias das planilhas ficam em `testes/fixtures/` (`2026/`, `2027-vazia/`, `2027-carga/` e `historico.json`), fora do repositório.
+As cópias das planilhas ficam em `testes/fixtures/` (`2026/`, `2027-vazia/`, `2027-carga/`, `2027-planos/` e `historico.json`), fora do repositório.
 
 ```
 python3 testes/extrair_fixture.py planilha.xlsx testes/fixtures/2026/saldos.json   # planilha exportada → texto
