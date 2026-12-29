@@ -1,5 +1,5 @@
-/* SITREP Logística · app de recursos v1 · 19/12/2026
-   Lê o JSON do Api.gs (4 planilhas SITREP). Guarda no aparelho só o código de acesso
+/* SITREP Logística · app de recursos v2 · 29/12/2026
+   Lê o JSON do Api.gs (planilhas SITREP do exercício e Histórico). Guarda no aparelho só o código de acesso
    e a última cópia dos dados (abre na hora e funciona sem sinal). Só leitura. */
 'use strict';
 const API = window.SITREP_API || '';
@@ -15,8 +15,9 @@ const ls = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } },
   del(k) { try { localStorage.removeItem(k); } catch (e) { } }
 };
-let D = null, carregando = false;
-try { D = JSON.parse(ls.get('sitrep-dados') || 'null'); if (D && !D.oms) D = null; } catch (e) { D = null; }
+const VERSAO_DADOS = 3;
+let D = null, carregando = false, anoSel = '';   // anoSel vazio = o ano mais novo com relatório
+try { D = JSON.parse(ls.get('sitrep-dados') || 'null'); if (D && (!D.oms || D.versao !== VERSAO_DADOS)) D = null; } catch (e) { D = null; }
 
 /* ---------- conversa com o script ---------- */
 async function api(acao, extra) {
@@ -30,17 +31,19 @@ async function api(acao, extra) {
 const MSG = {
   codigo: 'Código incorreto.', bloqueado: 'Muitas tentativas erradas. Aguarde 10 minutos.',
   sem_codigo: 'O código do app ainda não foi definido no script.', config: 'Endereço da API não configurado (config.js).',
-  rede: 'Sem conexão com as planilhas.', falha: 'O script respondeu com erro.'
+  rede: 'Sem conexão com as planilhas.', falha: 'O script respondeu com erro.',
+  versao: 'O script e o app estão em versões diferentes: publique o Api.gs novo.'
 };
 async function atualizar(fresco) {
   if (carregando) return;
   carregando = true; $('refresh').classList.add('busy'); $('refT').textContent = '…';
   try {
-    const r = await api('dados', fresco ? { fresco: 1 } : {});
+    const r = await api('dados', Object.assign(anoSel ? { ano: anoSel } : {}, fresco ? { fresco: 1 } : {}));
     if (!r.ok) {
       if (r.erro === 'codigo') { ls.del('sitrep-k'); pedirCodigo(MSG.codigo); return; }
       throw new Error(r.erro || 'falha');
     }
+    if (r.versao !== VERSAO_DADOS) throw new Error('versao');
     D = r; ls.set('sitrep-dados', JSON.stringify(r));
     desenhar(); if (fresco) aviso('Dados atualizados às ' + hora(new Date()));
   } catch (e) {
@@ -93,7 +96,10 @@ const omIc = o => o.id === 'gpnsul' ? IC.om : IC.ship;
 const seg = (grupo, itens, atual) => itens.map(([k, t]) => `<button type="button" data-${grupo}="${esc(k)}" aria-pressed="${k === atual}">${esc(t)}</button>`).join('');
 const obsHtml = t => esc(t).split('\n').map(l => l.trim().startsWith('⚠') ? `<span class="w">${l}</span>` : l).join('\n').replace(/<\/span>\n/g, '</span>');
 const tri = (pago, lap, emp) => `<div class="tri" title="pago · liquidado a pagar · a liquidar"><i class="p" style="width:${pct(pago, emp)}%"></i><i class="a" style="width:${pct(lap, emp)}%"></i><i class="l" style="width:${pct(emp - pago - lap, emp)}%"></i></div>`;
-const posTG = () => D && D.posicao && D.posicao.tg ? 'TG de ' + D.posicao.tg : 'TG';
+const fonte = f => (D && D.fontes && D.fontes[f]) || { posicao: '' };
+const posDe = f => fonte(f).posicao ? 'Tesouro ' + fonte(f).posicao.slice(0, 5) : 'aguardando o relatório';
+const ano = () => D ? D.exercicio : '';
+const VAZIO = f => `<div class="empty"><b>Aguardando o relatório do Tesouro</b>A planilha ${f} ${esc(ano())} ainda não recebeu a 1ª carga.</div>`;
 
 /* ---------- Resumo ---------- */
 let alTodos = false;
@@ -102,7 +108,10 @@ function desenharResumo() {
   $('kRec').textContent = brl(T.recebido); $('kEmp').textContent = brl(T.empenhado);
   $('kEmpS').textContent = pct(T.empenhado, T.recebido).toFixed(1).replace('.', ',') + '% do recebido';
   $('kProg').textContent = brl(T.progem.pdr.empenhado + T.progem.corrente.empenhado); $('kRp').textContent = brl(T.rpALiquidar);
-  $('omPos').textContent = posTG();
+  $('omPos').textContent = posDe('saldos');
+  document.querySelectorAll('[data-ano]').forEach(e => e.textContent = ano());
+  $('avisos').innerHTML = D.avisos.map(a => `<div class="li"><span class="ic warn">${IC.warn}</span><div class="l"><div class="t" style="font-size:13.5px">${esc(a)}</div></div></div>`).join('');
+  $('avisosC').hidden = !D.avisos.length;
   $('omResumo').innerHTML = D.oms.map(o => `<a class="li" href="#om-${esc(o.id)}" style="color:inherit;text-decoration:none"><span class="ic" style="background:var(--blue-soft);color:var(--blue)">${omIc(o)}</span><div class="l"><div class="t">${esc(o.nome)}</div><div class="s">${o.saldo.emProcesso > 0.004 ? 'em processo ' + brlK(o.saldo.emProcesso) + ' · ' : ''}residual ${brlK(o.saldo.residual)}</div></div><div class="r"><b class="n">${brl(o.saldo.saldo)}</b></div></a>`).join('');
   const A = D.alertas, l = alTodos ? A : A.slice(0, 5);
   $('pendN').textContent = A.length ? A.length + ' itens ⚠' : 'nenhuma';
@@ -116,7 +125,7 @@ $('moreAl').addEventListener('click', () => { alTodos = !alTodos; desenharResumo
 function desenharOms() {
   $('omList').innerHTML = D.oms.map(o => `<a class="card shipcard" href="#om-${esc(o.id)}" style="text-decoration:none"><div class="ship"><div class="hd"><span class="ic">${omIc(o)}</span><div class="l"><b>${esc(o.nome)}</b><small>UGR ${esc(o.ug)}</small></div><div class="v n">${brl(o.saldo.saldo)}</div></div></div>
     <div class="split3"><div><span>Residual</span><b class="n">${brl(o.saldo.residual)}</b></div><div><span>Em processo</span><b class="n">${brl(o.saldo.emProcesso)}</b></div><div><span>CeIMRG</span><b class="n">${brl(o.saldo.ceimrg)}</b></div></div>
-    <div class="metaline"><div class="row"><span>Recebido em 2026</span><span class="n">${brl(o.recebido)}</span></div><div class="dual"><i class="b" style="width:${pct(o.empenhado.empenhado, o.recebido)}%"></i></div>
+    <div class="metaline"><div class="row"><span>Recebido em ${esc(ano())}</span><span class="n">${brl(o.recebido)}</span></div><div class="dual"><i class="b" style="width:${pct(o.empenhado.empenhado, o.recebido)}%"></i></div>
     <div class="s" style="margin-top:6px">empenhado ${brl(o.empenhado.empenhado)} (${pct(o.empenhado.empenhado, o.recebido).toFixed(1).replace('.', ',')}%) · disponível ${brl(o.saldo.saldo)}</div></div>
     <div class="open"><span>Abrir ${o.id === 'gpnsul' ? 'GPNSUL' : 'navio'}</span><span>›</span></div></a>`).join('');
 }
@@ -127,15 +136,15 @@ function desenharOm(id) {
   const tabs = [['rec', 'Por recurso'], ['cel', 'Células de crédito'], ['pend', 'Pendências' + (al.length ? ' (' + al.length + ')' : '')]];
   let body = '';
   if (abaOm === 'rec') {
-    body = o.recursos.map(r => `<div class="li grp"><span class="code">${esc(r.sigla)}</span><div class="l"><div class="t">${esc(r.recurso)}</div><div class="s n">empenhado ${brl(r.empenhado)}${r.saldo ? ' · disponível ' + brl(r.saldo) : ''}</div><div class="mini"><i style="width:${pct(r.empenhado, r.recebido)}%"></i></div></div><div class="r"><b class="n">${brl(r.recebido)}</b><span class="s">recebido</span></div></div>`).join('')
-      + `<div class="li grp" style="background:var(--soft)"><span class="code" style="background:var(--navy);color:#fff">Σ</span><div class="l"><div class="t" style="font-weight:600">Total recebido em 2026</div><div class="s n">empenhado ${brl(o.empenhado.empenhado)} · disponível ${brl(o.saldo.saldo)}</div></div><div class="r"><b class="n">${brl(o.recebido)}</b></div></div>`
-      + `<div class="d1"><b>Recebido</b> = empenhado no ano (SITREP de Empenhos) + saldo disponível no Tesouro (SITREP de Saldos, ${esc(posTG())}).</div>`;
+    body = (o.recursos.length ? '' : VAZIO('de Empenhos')) + o.recursos.map(r => `<div class="li grp"><span class="code">${esc(r.sigla)}</span><div class="l"><div class="t">${esc(r.recurso)}</div><div class="s n">empenhado ${brl(r.empenhado)}${r.saldo ? ' · disponível ' + brl(r.saldo) : ''}</div><div class="mini"><i style="width:${pct(r.empenhado, r.recebido)}%"></i></div></div><div class="r"><b class="n">${brl(r.recebido)}</b><span class="s">recebido</span></div></div>`).join('')
+      + `<div class="li grp" style="background:var(--soft)"><span class="code" style="background:var(--navy);color:#fff">Σ</span><div class="l"><div class="t" style="font-weight:600">Total recebido em ${esc(ano())}</div><div class="s n">empenhado ${brl(o.empenhado.empenhado)} · disponível ${brl(o.saldo.saldo)}</div></div><div class="r"><b class="n">${brl(o.recebido)}</b></div></div>`
+      + `<div class="d1"><b>Recebido</b> = empenhado no ano (SITREP de Empenhos) + saldo disponível no Tesouro (SITREP de Saldos). ${esc(D.posicaoTexto)}.</div>`;
   } else if (abaOm === 'cel') {
     const com = o.celulas.filter(c => c.saldo > 0.004), sem = o.celulas.filter(c => !(c.saldo > 0.004));
     const row = c => `<div class="li cel"><span class="code">${esc(siglaDe(c.recurso))}</span><div class="l"><div class="t">${esc(c.pi)} · ND ${esc(c.nd)}</div><div class="s">PTRES ${esc(c.ptres)} · FR ${esc(c.fr)}${c.rp ? ' · RP ' + c.rp : ''}${c.saldo > 0.004 ? ' · residual ' + brl(c.residual) + (c.emProcesso ? ' · em processo ' + brl(c.emProcesso) : '') + (c.ceimrg ? ' · CeIMRG ' + brl(c.ceimrg) : '') : ''}</div>${c.obs ? `<div class="obs">${obsHtml(c.obs)}</div>` : ''}</div><div class="r">${c.saldo > 0.004 ? `<b class="n">${brl(c.saldo)}</b>` : '<span class="s" style="color:var(--muted)">zerado</span>'}</div></div>`;
     body = (com.length ? com.map(row).join('') : '<div class="empty"><b>Sem saldo disponível</b>Todas as células estão zeradas no Tesouro.</div>')
       + (sem.length ? `<button class="ver0" type="button" data-ver0 aria-expanded="${ver0}">${ver0 ? '▾' : '▸'} Sem saldo (${sem.length} células)</button>` + (ver0 ? sem.map(row).join('') : '') : '')
-      + `<div class="d1">SITREP de Saldos · ${esc(D.posicao.titulo || posTG())}</div>`;
+      + `<div class="d1">SITREP de Saldos · ${esc(posDe('saldos'))}</div>`;
   } else {
     body = al.length ? al.map(alertaRow).join('') : '<div class="empty"><b>Conferido sem problema</b>Nenhuma observação com ⚠ nesta OM.</div>';
   }
@@ -143,7 +152,7 @@ function desenharOm(id) {
     <div class="card full"><div class="seg" role="group" aria-label="Seções da OM">${seg('aba', tabs, abaOm)}</div>${body}</div>`;
   return o;
 }
-const SIG = { 'PROGEM – PDR (docagem)': 'PDR', 'PROGEM – Manutenção corrente': 'PROGEM', 'B.441.01 – Alimentação (rancho)': 'ALIM', 'IACIT': 'IACIT', 'Diárias': 'DIÁR.', 'Combustível': 'COMB.', 'Outros': 'OUTR.' };
+const SIG = { 'PROGEM – PDR (docagem)': 'PDR', 'PROGEM – Manutenção corrente': 'PROGEM', 'B.441.01 – Alimentação (rancho)': 'ALIM', 'IACIT': 'IACIT', 'Diárias': 'DIÁR.', 'Combustível': 'COMB.', 'Outros': 'OUTR.', 'Outros recursos': 'OUTR.', 'Manobras (ComOpNav)': 'MANOB.', 'PROGEM – PDR': 'PDR', 'Operação Taquari (créd. extraordinário)': 'TAQ' };
 const siglaDe = r => SIG[r] || (String(r).match(/^([A-Z][A-Z.0-9]*)\s+–/) || [, String(r).slice(0, 4)])[1];
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-aba]'); if (a) { abaOm = a.dataset.aba; desenharOm(location.hash.slice(4)); return; }
@@ -162,7 +171,7 @@ function desenharProgem() {
   $('pOm').innerHTML = D.oms.map(o => { const p = o.progem, t = p.pdr.empenhado + p.corrente.empenhado;
     return `<div class="li"><div class="l"><div class="t">${esc(o.nome)}</div><div class="s n">${p.pdr.empenhado ? 'PDR ' + brl(p.pdr.empenhado) + ' · ' : ''}corrente ${brl(p.corrente.empenhado)}</div>${tri(p.pdr.pago + p.corrente.pago, p.pdr.liqAPagar + p.corrente.liqAPagar, t)}</div><div class="r"><b class="n">${brl(t)}</b><span class="s" style="font-size:12px;color:var(--muted)">pago ${pct(p.pdr.pago + p.corrente.pago, t).toFixed(0)}%</span></div></div>`; }).join('');
   const sp = D.oms.reduce((a, o) => a + o.progem.saldoPdr, 0), sc = D.oms.reduce((a, o) => a + o.progem.saldoCorrente, 0);
-  $('pSaldo').innerHTML = `<b>Ainda disponível em PROGEM</b> (${esc(posTG())}): PDR ${brl(sp)} · manutenção corrente ${brl(sc)}. PDR = PI P.3DR (docagem); manutenção corrente = demais PIs de PROGEM.`;
+  $('pSaldo').innerHTML = `<b>Ainda disponível em PROGEM</b> (${esc(posDe('saldos'))}): PDR ${brl(sp)} · manutenção corrente ${brl(sc)}. PDR = PI P.3DR (docagem); manutenção corrente = demais PIs de PROGEM.`;
   $('pSegOm').innerHTML = seg('pom', [['todas', 'Todas']].concat(D.oms.map(o => [o.id, o.curto])), pOm);
   $('pSegCat').innerHTML = seg('pcat', [['todas', 'PDR e corrente'], ['pdr', 'PDR'], ['corrente', 'Corrente']], pCat);
   desenharPNes();
@@ -173,7 +182,7 @@ function desenharPNes() {
   L.sort((a, b) => b.emp - a.emp);
   $('pNeN').textContent = L.length + ' NE · ' + brl(L.reduce((a, n) => a + n.emp, 0));
   const l = pTodos ? L : L.slice(0, 10);
-  $('pNes').innerHTML = l.map(n => `<div class="li"><div class="l"><div class="t" style="font-size:13.5px">${esc(corta(n.d, 90))}</div><div class="s ne">${esc(n.ne)} · ${dataBr(n.emissao)} · ${esc(n.om)} · <span class="tag ${n.cat === 'pdr' ? 'pdr' : 'cor'}">${n.cat === 'pdr' ? 'PDR' : 'corrente'}</span></div>${tri(n.pago, n.lap, n.emp)}</div><div class="r"><span class="n">${brl(n.emp)}</span><span class="s" style="font-size:11.5px;color:var(--muted)">${n.emp > 0 ? 'pago ' + pct(n.pago, n.emp).toFixed(0) + '%' : 'zerada'}</span></div></div>`).join('') || '<div class="empty">Nenhuma NE neste filtro.</div>';
+  $('pNes').innerHTML = l.map(n => `<div class="li"><div class="l"><div class="t" style="font-size:13.5px">${esc(corta(n.d, 90))}</div><div class="s ne">${esc(n.ne)} · ${dataBr(n.emissao)} · ${esc(n.om)} · <span class="tag ${n.cat === 'pdr' ? 'pdr' : 'cor'}">${n.cat === 'pdr' ? 'PDR' : 'corrente'}</span></div>${tri(n.pago, n.lap, n.emp)}</div><div class="r"><span class="n">${brl(n.emp)}</span><span class="s" style="font-size:11.5px;color:var(--muted)">${n.emp > 0 ? 'pago ' + pct(n.pago, n.emp).toFixed(0) + '%' : 'zerada'}</span></div></div>`).join('') || (fonte('empenhos').posicao ? '<div class="empty">Nenhuma NE neste filtro.</div>' : VAZIO('de Empenhos'));
   $('morePNe').hidden = L.length <= 10; $('morePNe').textContent = pTodos ? 'Mostrar menos' : `Ver as ${L.length} NE`;
 }
 document.addEventListener('click', e => {
@@ -191,21 +200,21 @@ function desenharRp() {
   const R = D.rpResumo;
   $('rRec').innerHTML = R && R.linhas.length ? R.linhas.filter(l => l.valores[l.valores.length - 1] > 0.004).map(l => {
     const partes = R.colunas.slice(0, -1).map((c, i) => [c, l.valores[i]]).filter(x => x[1] > 0.004).map(([c, v]) => esc(c.replace(/^(RbAM|NPa|NApOc) /, '')) + ' ' + brlK(v));
-    return `<div class="li grp"><span class="code">${esc(l.sigla)}</span><div class="l"><div class="t">${esc(l.recurso)}</div><div class="s n">${partes.join(' · ')}</div></div><div class="r"><b class="n">${brl(l.valores[l.valores.length - 1])}</b></div></div>`; }).join('') : '<div class="empty">RESUMO não encontrado na planilha de RP.</div>';
+    return `<div class="li grp"><span class="code">${esc(l.sigla)}</span><div class="l"><div class="t">${esc(l.recurso)}</div><div class="s n">${partes.join(' · ')}</div></div><div class="r"><b class="n">${brl(l.valores[l.valores.length - 1])}</b></div></div>`; }).join('') : fonte('rp').posicao ? '<div class="empty">Nenhum resto a pagar a liquidar.</div>' : VAZIO('de Restos a Pagar');
   $('rOm').innerHTML = D.oms.map(o => `<div class="li"><div class="l"><div class="t">${esc(o.nome)}</div><div class="s n">${o.rp.nNE} NE · inscrito ${brlK(o.rp.inscrito)} · pago ${brlK(o.rp.pago)} · cancelado ${brlK(o.rp.cancelado)}</div>${tri(o.rp.pago, o.rp.liqAPagar, o.rp.inscrito - o.rp.cancelado)}</div><div class="r"><b class="n">${brl(o.rp.aLiquidar)}</b><span class="s" style="font-size:12px;color:var(--muted)">a liquidar</span></div></div>`).join('');
   $('rSeg').innerHTML = seg('rom', D.oms.map(o => [o.id, o.curto]), rOm);
   const o = D.oms.find(x => x.id === rOm) || D.oms[0], L = o.rp.nes;
   $('rNeN').textContent = o.curto + ' · ' + L.filter(n => n.aliq > 0.004).length + ' a liquidar';
   $('rNes').innerHTML = L.length ? L.map(n => `<div class="li cel"><span class="code">${esc(siglaDe(n.recurso))}</span><div class="l"><div class="t" style="font-size:13.5px">${esc(corta(n.d, 90))}</div><div class="s ne">${esc(n.ne)} · inscrito ${brl(n.inscrito)}${n.pago ? ' · pago ' + brl(n.pago) : ''}${n.cancelado ? ' · cancelado ' + brl(n.cancelado) : ''}</div>${n.obs ? `<div class="obs">${obsHtml(n.obs)}</div>` : ''}</div><div class="r">${n.aliq > 0.004 ? `<span class="n">${brl(n.aliq)}</span><span class="tag alta">a liquidar</span>` : ''}${n.lap > 0.004 ? `<span class="n">${brl(n.lap)}</span><span class="tag info">a pagar</span>` : ''}</div></div>`).join('')
-    : '<div class="empty"><b>Nenhum resto a pagar com saldo</b>Todas as NE desta OM estão pagas ou canceladas.</div>';
+    : fonte('rp').posicao ? '<div class="empty"><b>Nenhum resto a pagar com saldo</b>Todas as NE desta OM estão pagas ou canceladas.</div>' : VAZIO('de Restos a Pagar');
 }
 document.addEventListener('click', e => { const a = e.target.closest('[data-rom]'); if (a) { rOm = a.dataset.rom; desenharRp(); } });
 
 /* ---------- Histórico ---------- */
-let hOm = 'gpnsul', hAno = 'total';
+let hOm = 'todas', hAno = 'total';
 function desenharHist() {
-  $('hSeg').innerHTML = seg('hom', D.oms.map(o => [o.id, o.curto]), hOm);
-  const o = D.oms.find(x => x.id === hOm) || D.oms[0], H = o.historico;
+  $('hSeg').innerHTML = seg('hom', (D.historicoTodas ? [['todas', 'Todas']] : []).concat(D.oms.map(o => [o.id, o.curto])), hOm);
+  const o = D.oms.find(x => x.id === hOm) || D.oms[0], H = hOm === 'todas' && D.historicoTodas ? D.historicoTodas : o.historico;
   if (!H || !H.anos.length) { $('hBars').innerHTML = ''; $('hX').innerHTML = ''; $('hLin').innerHTML = '<div class="empty">Sem histórico para esta OM.</div>'; return; }
   const tot = H.total ? H.total.valores : H.anos.map((_, i) => H.linhas.reduce((a, l) => a + l.valores[i], 0));
   const tq = H.anos.map((_, i) => H.linhas.filter(l => l.taquari).reduce((a, l) => a + l.valores[i], 0));
@@ -213,7 +222,7 @@ function desenharHist() {
   $('hTot').textContent = H.anos[0] + '–' + H.anos[H.anos.length - 1] + ' · ' + brlK(tot.reduce((a, b) => a + b, 0));
   $('hBars').innerHTML = tot.map((v, i) => `<div class="b${tq[i] ? ' tq' : ''}" style="--tq:${pct(tq[i], v)}%"><span>${brlK(v)}</span><i style="height:${Math.max(2, v / mx * 100)}%"></i></div>`).join('');
   $('hX').innerHTML = H.anos.map(a => `<span>${esc(a)}</span>`).join('');
-  $('hNote').innerHTML = (tq.some(Boolean) ? '<b>Parte clara da barra</b> = operações (Taquari/Ágata), separadas dos grupos. ' : '') + 'TG 2022–2025; SIPLAD 2026 (ano em curso).';
+  $('hNote').innerHTML = (tq.some(Boolean) ? '<b>Parte clara da barra</b> = operações (Taquari/Ágata), separadas dos grupos. ' : '') + 'Tesouro Gerencial' + (fonte('historico').posicao ? ', posição de ' + esc(fonte('historico').posicao) : '') + '.' + (H.anos.indexOf(ano()) < 0 ? ' O ano de ' + esc(ano()) + ' está nas telas Recursos e PROGEM.' : '');
   $('hAno').innerHTML = seg('hano', H.anos.map(a => [a, a]).concat([['total', 'Total']]), hAno);
   const idx = H.anos.indexOf(hAno), val = l => idx >= 0 ? l.valores[idx] : l.total;
   const L = H.linhas.filter(l => val(l) > 0.004).sort((a, b) => (a.taquari - b.taquari) || (val(b) - val(a))), m2 = Math.max(...L.map(val), 1);
@@ -236,28 +245,38 @@ $('copy').addEventListener('click', e => {
 function desenhar() {
   if (!D) return;
   desenharResumo(); desenharOms(); desenharProgem(); desenharRp(); desenharHist();
-  $('txt').textContent = D.sitrep || ''; $('sitPos').textContent = posTG();
-  $('pill').innerHTML = '<i></i>' + (D.posicao && D.posicao.tg ? 'Tesouro: ' + esc(D.posicao.tg) : 'Tesouro: aguardando');
-  $('upd').textContent = 'Dados de ' + new Date(D.geradoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' · ' + posTG();
+  $('txt').textContent = D.sitrep || ''; $('sitPos').textContent = D.posicaoTexto;
+  $('pill').innerHTML = '<i></i>' + esc(ano()) + ' · ' + esc(posDe('saldos'));
+  $('upd').textContent = 'Dados de ' + new Date(D.geradoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' · ' + D.posicaoTexto;
   route(true); marcarHora();
 }
 
 /* ---------- navegação ---------- */
 const HEAD = {
-  recursos: () => `<div class="view-title">Recursos por OM</div><div class="view-sub">Disponível no Tesouro · ${esc(posTG())} · toque numa OM</div>`,
-  progem: () => `<div class="view-title">PROGEM 2026</div><div class="view-sub">PDR (docagem) e manutenção corrente · empenhado ${D ? brl(D.totais.progem.pdr.empenhado + D.totais.progem.corrente.empenhado) : ''}</div>`,
-  rp: () => `<div class="view-title">Restos a pagar</div><div class="view-sub">Exercícios anteriores · ${esc(posTG())}</div>`,
+  recursos: () => `<div class="view-title">Recursos por OM</div><div class="view-sub">Exercício de ${esc(ano())} · ${esc(posDe('saldos'))} · toque numa OM</div>`,
+  progem: () => `<div class="view-title">PROGEM ${esc(ano())}</div><div class="view-sub">PDR (docagem) e manutenção corrente · empenhado ${D ? brl(D.totais.progem.pdr.empenhado + D.totais.progem.corrente.empenhado) : ''}</div>`,
+  rp: () => `<div class="view-title">Restos a pagar</div><div class="view-sub">NE de anos anteriores a ${esc(ano())} · ${esc(posDe('rp'))}</div>`,
   historico: () => `<div class="view-title">Histórico de recursos</div><div class="view-sub">Empenhado por grupo e ano</div>`,
-  sitrep: () => `<div class="view-title">SITREP</div><div class="view-sub">${esc(posTG())}</div>`
+  sitrep: () => `<div class="view-title">SITREP ${esc(ano())}</div><div class="view-sub">${D ? esc(D.posicaoTexto) : ''}</div>`
 };
 function cabecalho(v, om) {
   if (v === 'resumo') {
     const T = D && D.totais;
-    return `<div class="hero"><div class="k">Disponível hoje · GPNSUL e navios</div><div class="v">${T ? `<span class="n">${brl(T.disponivel)}</span>` : '–'}</div>${T ? `<div class="split"><span>GPNSUL <b class="n">${brl(T.disponivelGpnsul)}</b></span><span>Navios <b class="n">${brl(T.disponivelNavios)}</b></span><span>Tesouro: <b>${esc(posTG())}</b></span></div>` : ''}</div>`;
+    return `<div class="hero"><div class="k">Disponível ${esc(ano())} · GPNSUL e navios</div><div class="v">${T ? `<span class="n">${brl(T.disponivel)}</span>` : '–'}</div>${T ? `<div class="split"><span>GPNSUL <b class="n">${brl(T.disponivelGpnsul)}</b></span><span>Navios <b class="n">${brl(T.disponivelNavios)}</b></span><span><b>${esc(D.posicaoTexto)}</b></span></div>` : ''}</div>`;
   }
-  if (v === 'recursos' && om) return `<a class="back" href="#recursos"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Recursos por OM</a><div class="view-title">${esc(om.nome)}</div><div class="view-sub">UGR ${esc(om.ug)} · ${esc(posTG())} · recebido em 2026 ${brl(om.recebido)}</div>`;
+  if (v === 'recursos' && om) return `<a class="back" href="#recursos"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Recursos por OM</a><div class="view-title">${esc(om.nome)}</div><div class="view-sub">UGR ${esc(om.ug)} · ${esc(posDe('saldos'))} · recebido em ${esc(ano())} ${brl(om.recebido)}</div>`;
   return HEAD[v] ? HEAD[v]() : '';
 }
+/* Exercício: aparece quando há mais de um ano cadastrado; ano sem relatório fica desligado */
+function seletorAno() {
+  if (!D || !D.exercicios || D.exercicios.length < 2) return '';
+  return `<div class="anos" role="group" aria-label="Exercício">${D.exercicios.map(x => `<button type="button" data-exerc="${esc(x.ano)}" aria-pressed="${x.ano === D.exercicio}"${x.temDados ? '' : ' disabled title="Aguardando o primeiro relatório do Tesouro"'}>${esc(x.ano)}${x.temDados ? '' : ' · aguardando'}</button>`).join('')}</div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-exerc]'); if (!b || b.disabled || carregando || b.dataset.exerc === ano()) return;
+  const antes = anoSel; anoSel = b.dataset.exerc;
+  atualizar(false).then(() => { if (ano() !== anoSel) anoSel = antes; });
+});
 const views = [...document.querySelectorAll('[data-view]')], tabsNav = [...document.querySelectorAll('[data-tab]')];
 let ultimaOm = '';
 function route(manter) {
@@ -276,7 +295,7 @@ function route(manter) {
     om = id ? desenharOm(id) : null;
     $('omList').hidden = !!om; $('omDetail').hidden = !om;
   }
-  $('hd').innerHTML = cabecalho(v, om);
+  $('hd').innerHTML = cabecalho(v, om) + (v === 'historico' ? '' : seletorAno());
   $('vazio').hidden = !!D; views.forEach(x => { if (!D) x.hidden = true; });
   tabsNav.forEach(t => t.dataset.tab === v ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current'));
   if (!manter) scrollTo(0, 0);

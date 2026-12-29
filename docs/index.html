@@ -317,6 +317,10 @@ nav.bottom a.side-brand{display:none}
 .ver0[aria-expanded="true"]{color:var(--blue)}
 .seg.sm button{font-size:12.5px;padding:6px 12px}
 .card .seg + .seg{padding-top:0}
+.anos{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.anos button{font:inherit;font-size:12.5px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:6px 14px;cursor:pointer}
+.anos button[aria-pressed="true"]{background:#fff;color:#0E2A47;border-color:#fff;font-weight:600}
+.anos button:disabled{opacity:.65;cursor:default}
 @media (max-width:380px){nav.bottom a{font-size:10.5px}.split3 b{font-size:14px}}
 </style>
 </head>
@@ -351,11 +355,12 @@ nav.bottom a.side-brand{display:none}
 <div class="vazio" id="vazio" hidden>Buscando os dados nas planilhas…</div>
 <section data-view="resumo" hidden>
   <div class="card full"><div class="kpis k4">
-    <div class="kpi"><div class="k">Recebido em 2026</div><div class="v n" id="kRec">–</div><div class="s">empenhado + disponível</div></div>
-    <div class="kpi"><div class="k">Empenhado em 2026</div><div class="v n" id="kEmp">–</div><div class="s" id="kEmpS"></div></div>
+    <div class="kpi"><div class="k">Recebido em <span data-ano></span></div><div class="v n" id="kRec">–</div><div class="s">empenhado + disponível</div></div>
+    <div class="kpi"><div class="k">Empenhado em <span data-ano></span></div><div class="v n" id="kEmp">–</div><div class="s" id="kEmpS"></div></div>
     <div class="kpi"><div class="k">PROGEM aplicado</div><div class="v n" id="kProg">–</div><div class="s">PDR + manutenção corrente</div></div>
     <div class="kpi"><div class="k">Restos a pagar</div><div class="v n" id="kRp">–</div><div class="s">a liquidar</div></div>
   </div></div>
+  <div class="card full" id="avisosC" hidden><div class="card-h"><h2>Avisos das planilhas</h2></div><div id="avisos"></div></div>
   <div class="card"><div class="card-h"><h2>Disponível por OM</h2><span id="omPos"></span></div><div id="omResumo"></div></div>
   <div class="card"><div class="card-h"><h2>Pendências</h2><span id="pendN"></span></div><div id="alertas"></div><button class="more" type="button" id="moreAl"></button></div>
 </section>
@@ -365,7 +370,7 @@ nav.bottom a.side-brand{display:none}
     <div class="kpi"><div class="k">PDR (docagem)</div><div class="v n" id="pPdr">–</div><div class="s" id="pPdrS"></div></div>
     <div class="kpi"><div class="k">Manutenção corrente</div><div class="v n" id="pCor">–</div><div class="s" id="pCorS"></div></div>
   </div><div class="card-b" style="padding-top:14px"><div class="stack" id="pBar"></div><div class="legend" id="pLeg"></div></div></div>
-  <div class="card"><div class="card-h"><h2>Por OM</h2><span>empenhado em 2026</span></div><div id="pOm"></div><div class="d1" id="pSaldo"></div></div>
+  <div class="card"><div class="card-h"><h2>Por OM</h2><span>empenhado em <span data-ano></span></span></div><div id="pOm"></div><div class="d1" id="pSaldo"></div></div>
   <div class="card"><div class="card-h"><h2>Notas de empenho</h2><span id="pNeN"></span></div>
     <div class="seg sm" role="group" aria-label="OM" id="pSegOm"></div><div class="seg sm" role="group" aria-label="Categoria" id="pSegCat"></div>
     <div id="pNes"></div><button class="more" type="button" id="morePNe"></button></div>
